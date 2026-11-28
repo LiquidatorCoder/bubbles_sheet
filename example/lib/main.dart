@@ -1,4 +1,6 @@
 import 'package:bubbles_sheet/bubbles_sheet.dart';
+// flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 void main() => runApp(const ExampleApp());

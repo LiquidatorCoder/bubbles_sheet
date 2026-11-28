@@ -1,6 +1,8 @@
 import 'package:bubbles_sheet/src/bubbles_sheet_actions.dart';
 import 'package:bubbles_sheet/src/device_corner_radius.dart';
 import 'package:flutter/foundation.dart';
+// flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// The chrome colours for one brightness.
