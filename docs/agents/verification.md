@@ -75,11 +75,10 @@ Recorded here because a check that is green for the wrong reason is worse than a
 
 - **`format` is clean.** The bootstrap left 13 of 14 Dart files unformatted; the repo
   has since been formatted at the 120-column width it is written to.
-- **`analyze` and `example_analyze` fail under Flutter 3.50** (2026-11-29): 21 and 2
-  `deprecated_member_use` infos for `package:flutter/material.dart`, which 3.47 deprecated
-  in favour of `package:material_ui`. `flutter analyze` exits non-zero on infos, so every
-  tier fails until those imports move (a `lib/` + `test/` + `example/` change, not a
-  harness one).
+- **`analyze` and `example_analyze` are clean under Flutter 3.50.** 3.47 deprecated
+  `package:flutter/material.dart` in favour of `package:material_ui`, which needs Flutter
+  ≥3.47 — above this package's `>=3.44.0` floor. So each of those imports carries a
+  documented `// ignore: deprecated_member_use` (PR #16) instead of moving.
 - **`test` is green**: 79 tests across 15 files under `test/`.
 - **`publish_dry_run` passed** for the 0.5.0 release.
 
