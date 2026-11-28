@@ -5,16 +5,16 @@
   "name": "bubbles_sheet",
   "integration_branch": "main",
   "verification": {
-    "policy_files": [
-      ".claude/docs/routing.yaml",
-      "analysis_options.yaml"
-    ],
     "fingerprint_exclude": [
       ".dart_tool/",
       "build/",
       "example/.dart_tool/",
       "example/build/",
       "coverage/"
+    ],
+    "inert_paths": [
+      ".claude/harness-version",
+      ".gitignore"
     ],
     "checks": {
       "format": {
@@ -26,7 +26,14 @@
           "."
         ],
         "description": "dart format --output=none --set-exit-if-changed .",
-        "requires_tool": "dart"
+        "requires_tool": "dart",
+        "inputs": [
+          "**/*.dart",
+          "analysis_options.yaml",
+          "example/analysis_options.yaml",
+          "pubspec.yaml",
+          "example/pubspec.yaml"
+        ]
       },
       "analyze": {
         "cmd": [
@@ -34,7 +41,17 @@
           "analyze"
         ],
         "description": "flutter analyze",
-        "requires_tool": "flutter"
+        "requires_tool": "flutter",
+        "inputs": [
+          "**/*.dart",
+          "analysis_options.yaml",
+          "example/analysis_options.yaml",
+          "pubspec.yaml",
+          "example/pubspec.yaml"
+        ],
+        "env_inputs": [
+          "example/pubspec.lock"
+        ]
       },
       "test": {
         "cmd": [
@@ -46,7 +63,13 @@
         "requires_test_glob": {
           "dir": "test",
           "pattern": "_test\\.dart$"
-        }
+        },
+        "inputs": [
+          "lib/**",
+          "test/**",
+          "pubspec.yaml",
+          "dart_test.yaml"
+        ]
       },
       "example_analyze": {
         "cmd": [
@@ -56,7 +79,13 @@
         "description": "flutter analyze (in example/)",
         "subdir": "example",
         "requires_tool": "flutter",
-        "requires_file": "example/pubspec.yaml"
+        "requires_file": "example/pubspec.yaml",
+        "inputs": [
+          "example/**",
+          "lib/**",
+          "pubspec.yaml",
+          "analysis_options.yaml"
+        ]
       },
       "publish_dry_run": {
         "cmd": [
@@ -66,7 +95,21 @@
           "--dry-run"
         ],
         "description": "flutter pub publish --dry-run",
-        "requires_tool": "flutter"
+        "requires_tool": "flutter",
+        "inputs": [
+          "lib/**",
+          "test/**",
+          "example/**",
+          "doc/**",
+          "bin/**",
+          "assets/**",
+          "pubspec.yaml",
+          "README.md",
+          "CHANGELOG.md",
+          "LICENSE",
+          "analysis_options.yaml",
+          ".pubignore"
+        ]
       }
     },
     "tiers": {
@@ -99,22 +142,27 @@
       {
         "match": "CHANGELOG.md",
         "tier": "full",
-        "why": "part of the pub.dev release artifact, changed together with the version"
+        "why": "part of the pub.dev release artifact, changed together with the version; declared an input of publish_dry_run, which checks it"
       },
       {
         "match": "LICENSE",
         "tier": "full",
-        "why": "distribution terms of the published archive; pub validates its presence"
+        "why": "distribution terms of the published archive; declared an input of publish_dry_run, which validates its presence"
       },
       {
         "match": "lib/bubbles_sheet.dart",
         "tier": "full",
-        "why": "the public export barrel, which also re-exports package:smooth_sheets wholesale \u2014 removing an export breaks every consumer"
+        "why": "the public export barrel, which also re-exports package:smooth_sheets wholesale — removing an export breaks every consumer"
       },
       {
         "match": "doc/**",
         "tier": "full",
-        "why": "pubspec.yaml's screenshots: points into doc/screenshots/; pub validates those paths and sizes at publish time"
+        "why": "pubspec.yaml's screenshots: points into doc/screenshots/; publish --dry-run validates those paths and sizes (the only check that reads doc/)"
+      },
+      {
+        "match": ".pubignore",
+        "tier": "full",
+        "why": "decides which files ship in the pub.dev archive (pub reads it instead of .gitignore); only publish --dry-run sees a wrong exclusion"
       },
       {
         "match": "lib/**",
@@ -124,7 +172,7 @@
       {
         "match": "test/**",
         "tier": "normal",
-        "why": "a change to a test changes what passing means \u2014 the suite must actually run"
+        "why": "a change to a test changes what passing means — the suite must actually run"
       },
       {
         "match": "analysis_options.yaml",
@@ -135,16 +183,6 @@
         "match": "tool/harness/**",
         "tier": "normal",
         "why": "verifier and gate logic"
-      },
-      {
-        "match": ".claude/docs/routing.yaml",
-        "tier": "normal",
-        "why": "verification policy"
-      },
-      {
-        "match": "AGENTS.md",
-        "tier": "normal",
-        "why": "the rules agents work from"
       },
       {
         "match": "example/**",
@@ -169,7 +207,7 @@
       {
         "match": "*",
         "tier": "fast",
-        "why": "default floor \u2014 nothing here is verification-exempt"
+        "why": "default floor — nothing here is verification-exempt"
       }
     ]
   },
@@ -180,7 +218,7 @@
       {
         "match": "pubspec.yaml",
         "mode": "standard",
-        "why": "version, SDK/Flutter constraints and publish metadata \u2014 the release path"
+        "why": "version, SDK/Flutter constraints and publish metadata — the release path"
       },
       {
         "match": "lib/bubbles_sheet.dart",
@@ -190,12 +228,17 @@
       {
         "match": "lib/src/bubbles_sheet_theme.dart",
         "mode": "standard",
-        "why": "BubblesSheetThemeData is a public ThemeExtension that host apps construct, copyWith and lerp \u2014 a changed field or builder signature is a breaking change, not an implementation detail"
+        "why": "BubblesSheetThemeData is a public ThemeExtension that host apps construct, copyWith and lerp — a changed field or builder signature is a breaking change, not an implementation detail"
       },
       {
         "match": "LICENSE",
         "mode": "standard",
         "why": "distribution terms of a published artifact"
+      },
+      {
+        "match": "AGENTS.md",
+        "mode": "fast",
+        "why": "the rules agents work from (release-path, CHANGELOG and test conventions); was a normal risk rule, which cannot raise verification for an agent doc"
       }
     ],
     "preamble": [
