@@ -128,49 +128,179 @@ Future<T?> showBubblesSheet<T extends Object?>(
     'primaryCtaListenable requires primaryCtaBuilder.',
   );
   BubblesSheetThemeData.of(context).haptics.onPresent?.call();
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  return navigator.push<T>(
+    _buildSheetRoute<T>(
+      builder: builder,
+      detents: detents,
+      initialDetent: initialDetent,
+      title: title,
+      trailingAction: trailingAction,
+      showCloseButton: showCloseButton,
+      showDragHandle: showDragHandle,
+      barrierDismissible: barrierDismissible,
+      swipeDismissible: swipeDismissible,
+      dismissKeyboardOnDrag: dismissKeyboardOnDrag,
+      barrierColor: barrierColor,
+      primaryCta: primaryCta,
+      primaryCtaBuilder: primaryCtaBuilder,
+      primaryCtaListenable: primaryCtaListenable,
+      footer: footer,
+      dark: dark,
+    ),
+  );
+}
+
+/// A [Page] that shows the same sheet as [showBubblesSheet], for a
+/// `Navigator(pages: ...)` or a `go_router` `pageBuilder`.
+///
+/// It takes the options [showBubblesSheet] takes, minus `useRootNavigator`
+/// (the navigator that owns the page decides) and builds the same route, so
+/// chrome, detents, haptics and teardown cannot drift between the two. The
+/// options are read when the route is created: a later page with the same key
+/// updates the route's settings only, so change what the sheet shows through
+/// the [builder]'s own state.
+///
+/// Dismissing the sheet (close button, barrier, swipe) pops the route, and the
+/// navigator reports it through `onDidRemovePage`; remove the page there.
+class BubblesSheetPage<T> extends Page<T> {
+  const BubblesSheetPage({
+    required this.builder,
+    this.detents = const [BubblesSheetDetent.fit, BubblesSheetDetent.large],
+    this.initialDetent,
+    this.title,
+    this.trailingAction,
+    this.showCloseButton = true,
+    this.showDragHandle = true,
+    this.barrierDismissible = true,
+    this.swipeDismissible = true,
+    this.dismissKeyboardOnDrag = false,
+    this.barrierColor = const Color(0x52000000),
+    this.primaryCta,
+    this.primaryCtaBuilder,
+    this.primaryCtaListenable,
+    this.footer,
+    this.dark = false,
+    super.key,
+    super.name,
+    super.arguments,
+    super.restorationId,
+  }) : assert(detents.length > 0, 'detents must contain at least one entry'),
+       assert(
+         (primaryCta == null && primaryCtaBuilder == null) || footer == null,
+         'Use either a primary CTA or footer, not both.',
+       ),
+       assert(
+         primaryCta == null || primaryCtaBuilder == null,
+         'Use either primaryCta or primaryCtaBuilder, not both.',
+       ),
+       assert(
+         primaryCtaListenable == null || primaryCtaBuilder != null,
+         'primaryCtaListenable requires primaryCtaBuilder.',
+       );
+
+  final WidgetBuilder builder;
+  final List<BubblesSheetDetent> detents;
+  final BubblesSheetDetent? initialDetent;
+  final String? title;
+  final BubblesSheetAction? trailingAction;
+  final bool showCloseButton;
+  final bool showDragHandle;
+  final bool barrierDismissible;
+  final bool swipeDismissible;
+  final bool dismissKeyboardOnDrag;
+  final Color barrierColor;
+  final BubblesSheetCta? primaryCta;
+  final BubblesSheetCtaBuilder? primaryCtaBuilder;
+  final Listenable? primaryCtaListenable;
+  final Widget? footer;
+  final bool dark;
+
+  @override
+  Route<T> createRoute(BuildContext context) {
+    BubblesSheetThemeData.of(context).haptics.onPresent?.call();
+    return _buildSheetRoute<T>(
+      settings: this,
+      builder: builder,
+      detents: detents,
+      initialDetent: initialDetent,
+      title: title,
+      trailingAction: trailingAction,
+      showCloseButton: showCloseButton,
+      showDragHandle: showDragHandle,
+      barrierDismissible: barrierDismissible,
+      swipeDismissible: swipeDismissible,
+      dismissKeyboardOnDrag: dismissKeyboardOnDrag,
+      barrierColor: barrierColor,
+      primaryCta: primaryCta,
+      primaryCtaBuilder: primaryCtaBuilder,
+      primaryCtaListenable: primaryCtaListenable,
+      footer: footer,
+      dark: dark,
+    );
+  }
+}
+
+BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>({
+  required WidgetBuilder builder,
+  required List<BubblesSheetDetent> detents,
+  required BubblesSheetDetent? initialDetent,
+  required String? title,
+  required BubblesSheetAction? trailingAction,
+  required bool showCloseButton,
+  required bool showDragHandle,
+  required bool barrierDismissible,
+  required bool swipeDismissible,
+  required bool dismissKeyboardOnDrag,
+  required Color barrierColor,
+  required BubblesSheetCta? primaryCta,
+  required BubblesSheetCtaBuilder? primaryCtaBuilder,
+  required Listenable? primaryCtaListenable,
+  required Widget? footer,
+  required bool dark,
+  RouteSettings? settings,
+}) {
   final initial = initialDetent ?? detents.first;
   final hasLarge = detents.contains(BubblesSheetDetent.large);
   final fitOnly = detents.length == 1 && detents.single == BubblesSheetDetent.fit;
   final controller = SheetController();
-  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
-  return navigator.push<T>(
-    BubblesSheetRoute<T>(
-      // The route owns the controller and disposes it in `Route.dispose`; see
-      // [BubblesSheetRoute] for why that, and not the route's future, is the
-      // moment it is safe to.
-      controller: controller,
-      // Stronger barrier than the Cupertino route default since there's no
-      // parent-recede effect to do the visual layering.
-      barrierColor: barrierColor,
-      barrierDismissible: barrierDismissible,
-      swipeDismissible: swipeDismissible,
-      viewportBuilder: (ctx, child) => _BubblesSheetViewport(controller: controller, child: child),
-      builder: (ctx) {
-        final sheet = _BubblesSheet(
-          controller: controller,
-          detents: detents,
-          initialDetent: initial,
-          hasLarge: hasLarge,
-          fitOnly: fitOnly,
-          title: title,
-          trailingAction: trailingAction,
-          showCloseButton: showCloseButton,
-          showDragHandle: showDragHandle,
-          swipeDismissible: swipeDismissible,
-          primaryCta: primaryCta,
-          primaryCtaBuilder: primaryCtaBuilder,
-          primaryCtaListenable: primaryCtaListenable,
-          footer: footer,
-          dark: dark,
-          body: Builder(builder: builder),
-        );
-        if (!dismissKeyboardOnDrag) return sheet;
-        return SheetKeyboardDismissible(
-          dismissBehavior: const SheetKeyboardDismissBehavior.onDragDown(isContentScrollAware: true),
-          child: sheet,
-        );
-      },
-    ),
+  return BubblesSheetRoute<T>(
+    settings: settings,
+    // The route owns the controller and disposes it in `Route.dispose`; see
+    // [BubblesSheetRoute] for why that, and not the route's future, is the
+    // moment it is safe to.
+    controller: controller,
+    // Stronger barrier than the Cupertino route default since there's no
+    // parent-recede effect to do the visual layering.
+    barrierColor: barrierColor,
+    barrierDismissible: barrierDismissible,
+    swipeDismissible: swipeDismissible,
+    viewportBuilder: (ctx, child) => _BubblesSheetViewport(controller: controller, child: child),
+    builder: (ctx) {
+      final sheet = _BubblesSheet(
+        controller: controller,
+        detents: detents,
+        initialDetent: initial,
+        hasLarge: hasLarge,
+        fitOnly: fitOnly,
+        title: title,
+        trailingAction: trailingAction,
+        showCloseButton: showCloseButton,
+        showDragHandle: showDragHandle,
+        swipeDismissible: swipeDismissible,
+        primaryCta: primaryCta,
+        primaryCtaBuilder: primaryCtaBuilder,
+        primaryCtaListenable: primaryCtaListenable,
+        footer: footer,
+        dark: dark,
+        body: Builder(builder: builder),
+      );
+      if (!dismissKeyboardOnDrag) return sheet;
+      return SheetKeyboardDismissible(
+        dismissBehavior: const SheetKeyboardDismissBehavior.onDragDown(isContentScrollAware: true),
+        child: sheet,
+      );
+    },
   );
 }
 

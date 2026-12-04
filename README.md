@@ -162,6 +162,26 @@ was used after being disposed." `smooth_sheets` is re-exported from
 `package:bubbles_sheet/bubbles_sheet.dart`, so those flows need one import
 rather than two.
 
+## Using with go_router / pages
+
+`BubblesSheetPage` is a `Page`, so the same sheet works in a declarative
+navigator. With `go_router`, return it from `pageBuilder`:
+
+```dart
+GoRoute(
+  path: '/groups/:id/share',
+  pageBuilder: (context, state) => BubblesSheetPage<void>(
+    key: state.pageKey,
+    name: state.name,
+    title: 'Share',
+    builder: (_) => const ShareBody(),
+  ),
+),
+```
+
+Closing the sheet (close button, barrier, swipe) pops the route and the router
+removes the page. The options are read when the route is created.
+
 ## Notes
 
 `dark: true` selects `BubblesSheetThemeData.dark` explicitly — it does not read

@@ -1,3 +1,16 @@
+## 0.6.0
+
+- Added `BubblesSheetPage<T>`, a `Page` that shows the same sheet as
+  `showBubblesSheet`, so a sheet can be a route in a `Navigator(pages: ...)` or
+  a `go_router` `pageBuilder` and be reachable by URL. Apps that moved to
+  declarative navigation had to either call `showBubblesSheet` imperatively
+  from a listener, which the page stack knows nothing about, or rebuild the
+  chrome by hand and lose the shared spring, swipe-dismiss and controller
+  teardown. The page and `showBubblesSheet` now build their route through one
+  private function, so the two cannot drift. The page's options are read when
+  its route is created; `showBubblesSheet`'s signature and behaviour are
+  unchanged.
+
 ## 0.5.0
 
 - Added `showBubblesPagedSheet`, the paged counterpart to `showBubblesSheet`.

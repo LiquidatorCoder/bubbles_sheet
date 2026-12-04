@@ -71,6 +71,7 @@ class BubblesSheetRoute<T> extends ModalSheetRoute<T> {
     required super.barrierColor,
     required super.barrierDismissible,
     required super.swipeDismissible,
+    super.settings,
   }) : _sheetController = controller,
        super(
          swipeDismissSensitivity: kBubblesSwipeDismissSensitivity,
