@@ -162,6 +162,43 @@ was used after being disposed." `smooth_sheets` is re-exported from
 `package:bubbles_sheet/bubbles_sheet.dart`, so those flows need one import
 rather than two.
 
+## Using with go_router / pages
+
+`BubblesSheetPage` is a `Page`, so the same sheet works in a declarative
+navigator. With `go_router`, return it from `pageBuilder`:
+
+```dart
+GoRoute(
+  path: '/groups/:id/share',
+  pageBuilder: (context, state) => BubblesSheetPage<void>(
+    key: state.pageKey,
+    name: state.name,
+    title: 'Share',
+    builder: (_) => const ShareBody(),
+  ),
+),
+```
+
+Closing the sheet (close button, barrier, swipe) pops the route and the router
+removes the page.
+
+A later page with the same key (or both unkeyed) updates the open sheet in
+place: the title, CTA, trailing action, footer, `dark`, barrier and swipe flags
+and the `builder` all follow the latest page. `detents`, `initialDetent` and
+`dismissKeyboardOnDrag` are fixed while the sheet is open; give the page a new
+key to change them.
+
+`canPop` and `onPopInvoked` work as on any `Page`, and block the close button
+as well as the swipe and the barrier. Use them to guard unsaved edits:
+
+```dart
+BubblesSheetPage<void>(
+  canPop: false,
+  onPopInvoked: (didPop, result) { if (!didPop) confirmDiscard(); },
+  builder: (_) => const EditBody(),
+)
+```
+
 ## Notes
 
 `dark: true` selects `BubblesSheetThemeData.dark` explicitly — it does not read

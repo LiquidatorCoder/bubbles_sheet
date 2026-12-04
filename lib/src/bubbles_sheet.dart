@@ -70,6 +70,66 @@ class _TopInsetAwareViewportOffset implements SheetOffset {
   }
 }
 
+const List<BubblesSheetDetent> _kDefaultDetents = [BubblesSheetDetent.fit, BubblesSheetDetent.large];
+const Color _kDefaultBarrierColor = Color(0x52000000);
+
+/// The options shared by [showBubblesSheet] and [BubblesSheetPage], and the one
+/// place their checks live.
+@immutable
+class _SheetOptions {
+  const _SheetOptions({
+    required this.builder,
+    required this.detents,
+    required this.initialDetent,
+    required this.title,
+    required this.trailingAction,
+    required this.showCloseButton,
+    required this.showDragHandle,
+    required this.barrierDismissible,
+    required this.swipeDismissible,
+    required this.dismissKeyboardOnDrag,
+    required this.barrierColor,
+    required this.primaryCta,
+    required this.primaryCtaBuilder,
+    required this.primaryCtaListenable,
+    required this.footer,
+    required this.dark,
+  });
+
+  final WidgetBuilder builder;
+  final List<BubblesSheetDetent> detents;
+  final BubblesSheetDetent? initialDetent;
+  final String? title;
+  final BubblesSheetAction? trailingAction;
+  final bool showCloseButton;
+  final bool showDragHandle;
+  final bool barrierDismissible;
+  final bool swipeDismissible;
+  final bool dismissKeyboardOnDrag;
+  final Color barrierColor;
+  final BubblesSheetCta? primaryCta;
+  final BubblesSheetCtaBuilder? primaryCtaBuilder;
+  final Listenable? primaryCtaListenable;
+  final Widget? footer;
+  final bool dark;
+
+  void debugAssertValid() {
+    assert(detents.isNotEmpty, 'detents must contain at least one entry');
+    assert(
+      (primaryCta == null && primaryCtaBuilder == null) || footer == null,
+      'Use either a primary CTA or footer, not both.',
+    );
+    assert(
+      primaryCta == null || primaryCtaBuilder == null,
+      'Use either primaryCta or primaryCtaBuilder, not both.',
+    );
+    assert(
+      primaryCtaListenable == null || primaryCtaBuilder != null,
+      'primaryCtaListenable requires primaryCtaBuilder.',
+    );
+  }
+}
+
 /// Push a modal sheet with the Bubbles chrome.
 ///
 /// Built on `ModalSheetRoute` with `BouncingSheetPhysics` and the iOS-style
@@ -97,7 +157,7 @@ class _TopInsetAwareViewportOffset implements SheetOffset {
 Future<T?> showBubblesSheet<T extends Object?>(
   BuildContext context, {
   required WidgetBuilder builder,
-  List<BubblesSheetDetent> detents = const [BubblesSheetDetent.fit, BubblesSheetDetent.large],
+  List<BubblesSheetDetent> detents = _kDefaultDetents,
   BubblesSheetDetent? initialDetent,
   String? title,
   BubblesSheetAction? trailingAction,
@@ -106,7 +166,7 @@ Future<T?> showBubblesSheet<T extends Object?>(
   bool barrierDismissible = true,
   bool swipeDismissible = true,
   bool dismissKeyboardOnDrag = false,
-  Color barrierColor = const Color(0x52000000),
+  Color barrierColor = _kDefaultBarrierColor,
   BubblesSheetCta? primaryCta,
   BubblesSheetCtaBuilder? primaryCtaBuilder,
   Listenable? primaryCtaListenable,
@@ -114,63 +174,239 @@ Future<T?> showBubblesSheet<T extends Object?>(
   bool useRootNavigator = true,
   bool dark = false,
 }) {
-  assert(detents.isNotEmpty, 'detents must contain at least one entry');
-  assert(
-    (primaryCta == null && primaryCtaBuilder == null) || footer == null,
-    'Use either a primary CTA or footer, not both.',
-  );
-  assert(
-    primaryCta == null || primaryCtaBuilder == null,
-    'Use either primaryCta or primaryCtaBuilder, not both.',
-  );
-  assert(
-    primaryCtaListenable == null || primaryCtaBuilder != null,
-    'primaryCtaListenable requires primaryCtaBuilder.',
-  );
+  final options = _SheetOptions(
+    builder: builder,
+    detents: detents,
+    initialDetent: initialDetent,
+    title: title,
+    trailingAction: trailingAction,
+    showCloseButton: showCloseButton,
+    showDragHandle: showDragHandle,
+    barrierDismissible: barrierDismissible,
+    swipeDismissible: swipeDismissible,
+    dismissKeyboardOnDrag: dismissKeyboardOnDrag,
+    barrierColor: barrierColor,
+    primaryCta: primaryCta,
+    primaryCtaBuilder: primaryCtaBuilder,
+    primaryCtaListenable: primaryCtaListenable,
+    footer: footer,
+    dark: dark,
+  )..debugAssertValid();
   BubblesSheetThemeData.of(context).haptics.onPresent?.call();
-  final initial = initialDetent ?? detents.first;
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  return navigator.push<T>(_buildSheetRoute<T>(options));
+}
+
+/// A [Page] that shows the same sheet as [showBubblesSheet], for a
+/// `Navigator(pages: ...)` or a `go_router` `pageBuilder`.
+///
+/// It takes the options [showBubblesSheet] takes, minus `useRootNavigator`
+/// (the navigator that owns the page decides), and builds the route through the
+/// same builder, with the same defaults and option checks. A page that matches
+/// the open one (same key, or both unkeyed) updates the sheet in place: the
+/// title, CTA, trailing action, footer, `dark`, barrier and swipe flags and the
+/// [builder] all follow the latest page without the route being replaced.
+/// [detents], [initialDetent] and [dismissKeyboardOnDrag] are fixed for the
+/// route's life; give the page a new key to change them.
+///
+/// [canPop] and [onPopInvoked] behave as on any [Page]. The close button
+/// dismisses through `maybePop`, so `canPop: false` blocks it along with the
+/// swipe and the barrier.
+///
+/// The present haptic fires when the route is pushed, not for a page that is
+/// in the initial, restored or buried part of the stack.
+///
+/// Dismissing the sheet (close button, barrier, swipe) pops the route, and the
+/// navigator reports it through `onDidRemovePage`; remove the page there.
+class BubblesSheetPage<T> extends Page<T> {
+  const BubblesSheetPage({
+    required this.builder,
+    this.detents = _kDefaultDetents,
+    this.initialDetent,
+    this.title,
+    this.trailingAction,
+    this.showCloseButton = true,
+    this.showDragHandle = true,
+    this.barrierDismissible = true,
+    this.swipeDismissible = true,
+    this.dismissKeyboardOnDrag = false,
+    this.barrierColor = _kDefaultBarrierColor,
+    this.primaryCta,
+    this.primaryCtaBuilder,
+    this.primaryCtaListenable,
+    this.footer,
+    this.dark = false,
+    super.key,
+    super.name,
+    super.arguments,
+    super.restorationId,
+    super.canPop,
+    super.onPopInvoked,
+  });
+
+  final WidgetBuilder builder;
+  final List<BubblesSheetDetent> detents;
+  final BubblesSheetDetent? initialDetent;
+  final String? title;
+  final BubblesSheetAction? trailingAction;
+  final bool showCloseButton;
+  final bool showDragHandle;
+  final bool barrierDismissible;
+  final bool swipeDismissible;
+  final bool dismissKeyboardOnDrag;
+  final Color barrierColor;
+  final BubblesSheetCta? primaryCta;
+  final BubblesSheetCtaBuilder? primaryCtaBuilder;
+  final Listenable? primaryCtaListenable;
+  final Widget? footer;
+  final bool dark;
+
+  _SheetOptions get _options => _SheetOptions(
+    builder: builder,
+    detents: detents,
+    initialDetent: initialDetent,
+    title: title,
+    trailingAction: trailingAction,
+    showCloseButton: showCloseButton,
+    showDragHandle: showDragHandle,
+    barrierDismissible: barrierDismissible,
+    swipeDismissible: swipeDismissible,
+    dismissKeyboardOnDrag: dismissKeyboardOnDrag,
+    barrierColor: barrierColor,
+    primaryCta: primaryCta,
+    primaryCtaBuilder: primaryCtaBuilder,
+    primaryCtaListenable: primaryCtaListenable,
+    footer: footer,
+    dark: dark,
+  );
+
+  @override
+  Route<T> createRoute(BuildContext context) {
+    // No theme read and no haptic here: createRoute also runs for initial and
+    // restored pages, and the haptic belongs to didPush.
+    final options = _options..debugAssertValid();
+    return _buildSheetRoute<T>(options, page: this);
+  }
+}
+
+/// The page-backed route: reads the barrier and swipe flags from the latest
+/// page, as smooth_sheets' own page route does, so a matching page update
+/// reaches an open sheet.
+class _BubblesSheetPageRoute<T> extends BubblesSheetRoute<T> {
+  _BubblesSheetPageRoute({
+    required BubblesSheetPage<T> page,
+    required super.controller,
+    required super.builder,
+    required super.viewportBuilder,
+  }) : super(
+         settings: page,
+         barrierColor: page.barrierColor,
+         barrierDismissible: page.barrierDismissible,
+         swipeDismissible: page.swipeDismissible,
+       );
+
+  BubblesSheetPage<T> get _page => settings as BubblesSheetPage<T>;
+
+  _SheetOptions get _options => _page._options;
+
+  @override
+  Color get barrierColor => _page.barrierColor;
+
+  @override
+  bool get barrierDismissible => _page.barrierDismissible;
+
+  @override
+  bool get swipeDismissible => _page.swipeDismissible;
+
+  // Navigator._updateSettings calls this when a matching page arrives.
+  @override
+  void changedInternalState() {
+    _options.debugAssertValid();
+    super.changedInternalState();
+  }
+
+  // didPush, not didAdd: only a page the navigator actually pushes is a
+  // presentation; initial, restored and buried pages arrive through didAdd.
+  @override
+  TickerFuture didPush() {
+    _firePresentHaptic(navigator!.context);
+    return super.didPush();
+  }
+}
+
+void _firePresentHaptic(BuildContext navigatorContext) {
+  // Not BubblesSheetThemeData.of / Theme.of: those register a dependency, which
+  // would make the Navigator rebuild its pages on every theme change for good.
+  // Theme's inherited widget is private, so look up the Theme widget itself.
+  final theme =
+      navigatorContext.findAncestorWidgetOfExactType<Theme>()?.data.extension<BubblesSheetThemeData>() ??
+      const BubblesSheetThemeData();
+  theme.haptics.onPresent?.call();
+}
+
+BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, {BubblesSheetPage<T>? page}) {
+  // Fixed for the route's life: see BubblesSheetPage's docs for why.
+  final detents = options.detents;
+  final initial = options.initialDetent ?? detents.first;
   final hasLarge = detents.contains(BubblesSheetDetent.large);
   final fitOnly = detents.length == 1 && detents.single == BubblesSheetDetent.fit;
+  final dismissKeyboardOnDrag = options.dismissKeyboardOnDrag;
   final controller = SheetController();
-  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
-  return navigator.push<T>(
-    BubblesSheetRoute<T>(
+  late final BubblesSheetRoute<T> route;
+
+  Widget builder(BuildContext ctx) {
+    // A page route reads the latest page on every build; the modal route has
+    // only its creation options.
+    final live = page == null ? options : (route as _BubblesSheetPageRoute<T>)._options;
+    final sheet = _BubblesSheet(
+      controller: controller,
+      detents: detents,
+      initialDetent: initial,
+      hasLarge: hasLarge,
+      fitOnly: fitOnly,
+      title: live.title,
+      trailingAction: live.trailingAction,
+      showCloseButton: live.showCloseButton,
+      showDragHandle: live.showDragHandle,
+      swipeDismissible: live.swipeDismissible,
+      primaryCta: live.primaryCta,
+      primaryCtaBuilder: live.primaryCtaBuilder,
+      primaryCtaListenable: live.primaryCtaListenable,
+      footer: live.footer,
+      dark: live.dark,
+      body: Builder(builder: live.builder),
+    );
+    // Wrapped on the snapshot flag, never the live one: a tree-shape change
+    // would remount the sheet.
+    if (!dismissKeyboardOnDrag) return sheet;
+    return SheetKeyboardDismissible(
+      dismissBehavior: const SheetKeyboardDismissBehavior.onDragDown(isContentScrollAware: true),
+      child: sheet,
+    );
+  }
+
+  Widget viewportBuilder(BuildContext ctx, Widget child) => _BubblesSheetViewport(controller: controller, child: child);
+
+  if (page == null) {
+    return route = BubblesSheetRoute<T>(
       // The route owns the controller and disposes it in `Route.dispose`; see
       // [BubblesSheetRoute] for why that, and not the route's future, is the
       // moment it is safe to.
       controller: controller,
       // Stronger barrier than the Cupertino route default since there's no
       // parent-recede effect to do the visual layering.
-      barrierColor: barrierColor,
-      barrierDismissible: barrierDismissible,
-      swipeDismissible: swipeDismissible,
-      viewportBuilder: (ctx, child) => _BubblesSheetViewport(controller: controller, child: child),
-      builder: (ctx) {
-        final sheet = _BubblesSheet(
-          controller: controller,
-          detents: detents,
-          initialDetent: initial,
-          hasLarge: hasLarge,
-          fitOnly: fitOnly,
-          title: title,
-          trailingAction: trailingAction,
-          showCloseButton: showCloseButton,
-          showDragHandle: showDragHandle,
-          swipeDismissible: swipeDismissible,
-          primaryCta: primaryCta,
-          primaryCtaBuilder: primaryCtaBuilder,
-          primaryCtaListenable: primaryCtaListenable,
-          footer: footer,
-          dark: dark,
-          body: Builder(builder: builder),
-        );
-        if (!dismissKeyboardOnDrag) return sheet;
-        return SheetKeyboardDismissible(
-          dismissBehavior: const SheetKeyboardDismissBehavior.onDragDown(isContentScrollAware: true),
-          child: sheet,
-        );
-      },
-    ),
+      barrierColor: options.barrierColor,
+      barrierDismissible: options.barrierDismissible,
+      swipeDismissible: options.swipeDismissible,
+      viewportBuilder: viewportBuilder,
+      builder: builder,
+    );
+  }
+  return route = _BubblesSheetPageRoute<T>(
+    page: page,
+    controller: controller,
+    viewportBuilder: viewportBuilder,
+    builder: builder,
   );
 }
 
