@@ -180,7 +180,24 @@ GoRoute(
 ```
 
 Closing the sheet (close button, barrier, swipe) pops the route and the router
-removes the page. The options are read when the route is created.
+removes the page.
+
+A later page with the same key (or both unkeyed) updates the open sheet in
+place: the title, CTA, trailing action, footer, `dark`, barrier and swipe flags
+and the `builder` all follow the latest page. `detents`, `initialDetent` and
+`dismissKeyboardOnDrag` are fixed while the sheet is open; give the page a new
+key to change them.
+
+`canPop` and `onPopInvoked` work as on any `Page`, and block the close button
+as well as the swipe and the barrier. Use them to guard unsaved edits:
+
+```dart
+BubblesSheetPage<void>(
+  canPop: false,
+  onPopInvoked: (didPop, result) { if (!didPop) confirmDiscard(); },
+  builder: (_) => const EditBody(),
+)
+```
 
 ## Notes
 

@@ -6,10 +6,23 @@
   declarative navigation had to either call `showBubblesSheet` imperatively
   from a listener, which the page stack knows nothing about, or rebuild the
   chrome by hand and lose the shared spring, swipe-dismiss and controller
-  teardown. The page and `showBubblesSheet` now build their route through one
-  private function, so the two cannot drift. The page's options are read when
-  its route is created; `showBubblesSheet`'s signature and behaviour are
-  unchanged.
+  teardown. The page and `showBubblesSheet` now share one route builder,
+  defaults and option checks, so chrome, spring, swipe-dismiss, transition and
+  controller teardown stay the same.
+- A page that matches the open one (same key, or both unkeyed) updates the sheet
+  in place, because the route reads the latest page on every build; a
+  declarative app that changes a title or CTA expects the sheet to follow.
+  `detents`, `initialDetent` and `dismissKeyboardOnDrag` stay fixed for the
+  route's life: changing the snap grid under a parked sheet would strand it off
+  a detent, and toggling keyboard dismissal changes the widget tree and
+  remounts the sheet. Give the page a new key to change them.
+- `BubblesSheetPage` forwards `canPop` and `onPopInvoked`, so `canPop: false`
+  blocks the swipe, the barrier and the close button alike.
+- The page fires the present haptic only when its route is pushed: pages in
+  the initial stack, restored pages and pages added underneath another route
+  are not presentations, so they stay silent. The theme is read without making
+  the navigator depend on `Theme`.
+- `showBubblesSheet`'s signature and behaviour are unchanged.
 
 ## 0.5.0
 
