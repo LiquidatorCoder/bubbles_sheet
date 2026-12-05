@@ -23,6 +23,14 @@
   are not presentations, so they stay silent. The theme is read without making
   the navigator depend on `Theme`.
 - `showBubblesSheet`'s signature and behaviour are unchanged.
+- The package analyzes clean on Flutter 3.50. Flutter 3.47 deprecated
+  `package:flutter/material.dart` in favour of `package:material_ui`, so every
+  material import reported `deprecated_member_use` and `flutter analyze` failed,
+  which also costs pub.dev analysis points. Moving to `material_ui` would need
+  Flutter 3.47 and Dart 3.13, above this package's 3.44 / 3.11.1 floor, so that
+  would be a breaking change for apps still on 3.44. Each import now carries a
+  documented ignore for that one diagnostic instead; nothing else is
+  suppressed, and the SDK constraints are unchanged.
 
 ## 0.5.0
 
