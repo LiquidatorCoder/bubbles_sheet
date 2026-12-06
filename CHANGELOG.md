@@ -1,3 +1,31 @@
+## 0.7.0
+
+- `BubblesSheetAction` takes an optional `icon`. A header that needs a toggle
+  or a menu opener in the trailing slot could only show a text label, which
+  reads poorly for a control like "show people" and makes the two corners of
+  the header look unrelated. With an `icon`, the trailing slot draws a circular
+  button the same size as the close button, so the two corners match; `label`
+  stays required and becomes the screen-reader label, so the button is never
+  unnamed. An action without an `icon` renders exactly as before.
+- `BubblesSheetThemeData.actionIconBuilder` (with `BubblesSheetActionIcon` and
+  `BubblesSheetActionIconWidgetBuilder`) lets an app draw that button with its
+  own component, the same way `closeBuilder` does for the close button. The
+  builder gets the same tight slot as the close button (`headerSlotWidth` by
+  `headerRowHeight`), so a custom button is laid out the same way and the two
+  corners cannot drift apart. The default, `buildDefaultActionIcon`, is drawn
+  like `buildDefaultClose`. When the action is disabled its glyph takes the
+  palette's `disabledAction` colour, the same token a disabled text action
+  uses, rather than dimming the whole circle with a flat opacity, so disabled
+  reads the same across both kinds of action. It also carries a tooltip with
+  the `label`, so sighted users get a hover or long-press hint; the tooltip is
+  excluded from semantics so a screen reader does not hear the label twice. The
+  field is handled in `copyWith`, `lerp`, equality and `hashCode`.
+- Only the modal sheet's header has a trailing slot; the paged-flow header
+  reserves an empty slot there and is unchanged.
+- A `BubblesSheetPage` updated in place with a new `title` and a new icon
+  action shows both without remounting the body, because the route already
+  reads the latest page on every build; a test now pins it.
+
 ## 0.6.0
 
 - Added `BubblesSheetPage<T>`, a `Page` that shows the same sheet as

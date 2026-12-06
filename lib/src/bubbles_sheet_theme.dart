@@ -342,6 +342,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
     this.backIcon = Icons.arrow_back_ios_new_rounded,
     this.ctaBuilder = buildDefaultCta,
     this.closeBuilder = buildDefaultClose,
+    this.actionIconBuilder = buildDefaultActionIcon,
     this.haptics = const BubblesSheetHaptics(),
   });
 
@@ -374,6 +375,10 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
   /// [buildDefaultClose], the package's own circle.
   final BubblesSheetCloseWidgetBuilder closeBuilder;
 
+  /// How a header [BubblesSheetAction] with an icon renders. Defaults to
+  /// [buildDefaultActionIcon], drawn like the close circle.
+  final BubblesSheetActionIconWidgetBuilder actionIconBuilder;
+
   final BubblesSheetHaptics haptics;
 
   /// The registered theme, or the package defaults when none is registered.
@@ -395,6 +400,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
     IconData? backIcon,
     BubblesSheetCtaWidgetBuilder? ctaBuilder,
     BubblesSheetCloseWidgetBuilder? closeBuilder,
+    BubblesSheetActionIconWidgetBuilder? actionIconBuilder,
     BubblesSheetHaptics? haptics,
   }) {
     return BubblesSheetThemeData(
@@ -407,6 +413,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
       backIcon: backIcon ?? this.backIcon,
       ctaBuilder: ctaBuilder ?? this.ctaBuilder,
       closeBuilder: closeBuilder ?? this.closeBuilder,
+      actionIconBuilder: actionIconBuilder ?? this.actionIconBuilder,
       haptics: haptics ?? this.haptics,
     );
   }
@@ -427,6 +434,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
       backIcon: snapped.backIcon,
       ctaBuilder: snapped.ctaBuilder,
       closeBuilder: snapped.closeBuilder,
+      actionIconBuilder: snapped.actionIconBuilder,
       haptics: snapped.haptics,
     );
   }
@@ -444,6 +452,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
         other.backIcon == backIcon &&
         other.ctaBuilder == ctaBuilder &&
         other.closeBuilder == closeBuilder &&
+        other.actionIconBuilder == actionIconBuilder &&
         other.haptics == haptics;
   }
 
@@ -458,6 +467,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
     backIcon,
     ctaBuilder,
     closeBuilder,
+    actionIconBuilder,
     haptics,
   );
 }
@@ -532,6 +542,81 @@ Widget buildDefaultClose(BuildContext context, BubblesSheetClose close) {
           decoration: BoxDecoration(color: close.palette.closeButtonBackground, shape: BoxShape.circle),
           alignment: Alignment.center,
           child: Icon(close.icon, size: 14, color: close.palette.closeButtonIcon),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The header's trailing icon action: the glyph, what pressing it does, and the
+/// chrome it is being drawn against.
+///
+/// Handed to a [BubblesSheetActionIconWidgetBuilder] so a host can draw the
+/// control with its own button component.
+@immutable
+class BubblesSheetActionIcon {
+  const BubblesSheetActionIcon({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    required this.palette,
+    required this.size,
+  });
+
+  /// [BubblesSheetAction.icon].
+  final IconData icon;
+
+  /// [BubblesSheetAction.label], the button's screen-reader label.
+  final String label;
+
+  /// Runs the action; null when the action is disabled.
+  final VoidCallback? onPressed;
+
+  /// The chrome for *this* sheet's brightness.
+  final BubblesSheetPalette palette;
+
+  /// [BubblesSheetMetrics.closeButtonSize], so the button matches the close
+  /// button opposite it.
+  final double size;
+}
+
+/// Renders a header [BubblesSheetAction] that has an icon. Set on
+/// [BubblesSheetThemeData.actionIconBuilder].
+typedef BubblesSheetActionIconWidgetBuilder = Widget Function(BuildContext context, BubblesSheetActionIcon action);
+
+/// The package's stock trailing icon button: a filled circle drawn like
+/// [buildDefaultClose], with the glyph in the palette's disabled colour when
+/// disabled and a tooltip carrying the label.
+///
+/// Replace it via [BubblesSheetThemeData.actionIconBuilder] to use your own button.
+Widget buildDefaultActionIcon(BuildContext context, BubblesSheetActionIcon action) {
+  final enabled = action.onPressed != null;
+  return Semantics(
+    button: true,
+    enabled: enabled,
+    label: action.label,
+    // The Tooltip is for sighted users (hover, long-press); the Semantics
+    // above already names the button, so it must not announce the label again.
+    child: Tooltip(
+      message: action.label,
+      excludeFromSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: action.onPressed,
+        // Center, so the slot's tight constraints stop here instead of
+        // overriding the Container's own width/height (see buildDefaultClose).
+        child: Center(
+          child: Container(
+            width: action.size,
+            height: action.size,
+            decoration: BoxDecoration(color: action.palette.closeButtonBackground, shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: Icon(
+              action.icon,
+              size: 14,
+              color: enabled ? action.palette.closeButtonIcon : action.palette.disabledAction,
+            ),
+          ),
         ),
       ),
     ),

@@ -8,7 +8,7 @@ Pill-shouldered, iOS-26-style modal bottom sheets for Flutter, built on
 | <img src="https://raw.githubusercontent.com/LiquidatorCoder/bubbles_sheet/main/doc/screenshots/01-fit.png" width="200" alt="A content-sized sheet titled Sort by, floating above a dimmed screen with a pill Done button pinned to the bottom"> | <img src="https://raw.githubusercontent.com/LiquidatorCoder/bubbles_sheet/main/doc/screenshots/02-detents.png" width="200" alt="A half-height sheet titled Tokens showing a scrolling list"> | <img src="https://raw.githubusercontent.com/LiquidatorCoder/bubbles_sheet/main/doc/screenshots/03-action.png" width="200" alt="A sheet titled Pick a number with a Clear action in the header and an Apply button that enables once a number is chosen"> | <img src="https://raw.githubusercontent.com/LiquidatorCoder/bubbles_sheet/main/doc/screenshots/04-dark.png" width="200" alt="The same sheet chrome rendered in the dark palette"> |
 
 Every sheet gets the same chrome — a grab handle, a leading close button, a
-centered title, an optional trailing text action, and a primary CTA that stays
+centered title, an optional trailing text or icon action, and a primary CTA that stays
 pinned to the bottom while the body scrolls. The sheet floats on an inset above
 a dimmed barrier — at partial detents like `medium` too — and as you drag it
 toward its largest detent the inset lerps away and the bottom corners grow into
@@ -68,6 +68,22 @@ trailingAction: BubblesSheetAction(
   onTap: () => draft.value = Filters.none,
 ),
 ```
+
+Give it an `icon` and the slot draws a circular icon button the same size as the
+close button instead. `label` stays required: it becomes the screen-reader label
+and the tooltip.
+
+```dart
+trailingAction: BubblesSheetAction(
+  label: 'Show people',
+  icon: Icons.people_outline,
+  onTap: showPeople,
+),
+```
+
+To draw that button with your own component, set
+`BubblesSheetThemeData.actionIconBuilder`; it receives a `BubblesSheetActionIcon`
+and the same tight slot the close button gets.
 
 ## Theming
 
