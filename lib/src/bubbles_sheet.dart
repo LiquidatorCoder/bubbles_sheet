@@ -140,8 +140,8 @@ class _SheetOptions {
 /// content-sized) and [BubblesSheetDetent.large] (drag up to ~95% of screen).
 /// Pass [BubblesSheetDetent.medium] in [detents] to add a half-screen stop.
 ///
-/// - [trailingAction] renders a text action in the header's trailing slot,
-///   opposite the close button.
+/// - [trailingAction] renders a text action, or an icon button when it has an
+///   icon, in the header's trailing slot, opposite the close button.
 /// - [showCloseButton] toggles the top-leading close glyph (default on). Pass
 ///   `false` on sheets that rely on drag-to-dismiss only.
 /// - [showDragHandle] toggles the centered grab handle.
@@ -936,6 +936,20 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
                     constraints: BoxConstraints(minWidth: slotWidth),
                     child: action == null
                         ? const SizedBox.shrink()
+                        : action.icon != null
+                        ? SizedBox(
+                            width: slotWidth,
+                            child: theme.actionIconBuilder(
+                              context,
+                              BubblesSheetIconAction(
+                                icon: action.icon!,
+                                label: action.label,
+                                onPressed: action.enabled ? action.onTap : null,
+                                palette: palette,
+                                size: metrics.closeButtonSize,
+                              ),
+                            ),
+                          )
                         : _TrailingAction(
                             action: action,
                             palette: palette,

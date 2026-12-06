@@ -24,16 +24,23 @@ typedef BubblesSheetCtaBuilder = BubblesSheetCta? Function(BuildContext context)
 /// `BubblesSheetThemeData.ctaBuilder`.
 typedef BubblesSheetCtaWidgetBuilder = Widget Function(BuildContext context, BubblesSheetCta cta);
 
-/// A text action in the header's trailing slot — the counterpart to the leading
+/// An action in the header's trailing slot — the counterpart to the leading
 /// close button.
+///
+/// With no [icon] it renders [label] as text. With an [icon] it renders a
+/// circular icon button the same size as the close button, and [label] becomes
+/// the button's screen-reader label.
 ///
 /// Use it for a secondary action that doesn't commit the sheet ("Clear",
 /// "Edit", "Skip"); the committing action belongs in the [BubblesSheetCta].
 @immutable
 class BubblesSheetAction {
-  const BubblesSheetAction({required this.label, required this.onTap, this.enabled = true});
+  const BubblesSheetAction({required this.label, required this.onTap, this.enabled = true, this.icon});
 
   final String label;
   final VoidCallback? onTap;
   final bool enabled;
+
+  /// When set, the header draws an icon button instead of the text [label].
+  final IconData? icon;
 }
