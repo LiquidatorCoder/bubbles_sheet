@@ -554,8 +554,8 @@ Widget buildDefaultClose(BuildContext context, BubblesSheetClose close) {
 /// Handed to a [BubblesSheetActionIconWidgetBuilder] so a host can draw the
 /// control with its own button component.
 @immutable
-class BubblesSheetIconAction {
-  const BubblesSheetIconAction({
+class BubblesSheetActionIcon {
+  const BubblesSheetActionIcon({
     required this.icon,
     required this.label,
     required this.onPressed,
@@ -582,30 +582,40 @@ class BubblesSheetIconAction {
 
 /// Renders a header [BubblesSheetAction] that has an icon. Set on
 /// [BubblesSheetThemeData.actionIconBuilder].
-typedef BubblesSheetActionIconWidgetBuilder = Widget Function(BuildContext context, BubblesSheetIconAction action);
+typedef BubblesSheetActionIconWidgetBuilder = Widget Function(BuildContext context, BubblesSheetActionIcon action);
 
 /// The package's stock trailing icon button: a filled circle drawn like
-/// [buildDefaultClose], dimmed when disabled.
+/// [buildDefaultClose], with the glyph in the palette's disabled colour when
+/// disabled and a tooltip carrying the label.
 ///
 /// Replace it via [BubblesSheetThemeData.actionIconBuilder] to use your own button.
-Widget buildDefaultActionIcon(BuildContext context, BubblesSheetIconAction action) {
+Widget buildDefaultActionIcon(BuildContext context, BubblesSheetActionIcon action) {
   final enabled = action.onPressed != null;
   return Semantics(
     button: true,
     enabled: enabled,
     label: action.label,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: action.onPressed,
-      child: Center(
-        child: Opacity(
-          opacity: enabled ? 1 : 0.4,
+    // The Tooltip is for sighted users (hover, long-press); the Semantics
+    // above already names the button, so it must not announce the label again.
+    child: Tooltip(
+      message: action.label,
+      excludeFromSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: action.onPressed,
+        // Center, so the slot's tight constraints stop here instead of
+        // overriding the Container's own width/height (see buildDefaultClose).
+        child: Center(
           child: Container(
             width: action.size,
             height: action.size,
             decoration: BoxDecoration(color: action.palette.closeButtonBackground, shape: BoxShape.circle),
             alignment: Alignment.center,
-            child: Icon(action.icon, size: 14, color: action.palette.closeButtonIcon),
+            child: Icon(
+              action.icon,
+              size: 14,
+              color: enabled ? action.palette.closeButtonIcon : action.palette.disabledAction,
+            ),
           ),
         ),
       ),

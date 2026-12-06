@@ -34,6 +34,7 @@ void main() {
     WidgetTester tester,
     BubblesSheetAction? action, {
     BubblesSheetThemeData? theme,
+    bool dark = false,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -44,6 +45,7 @@ void main() {
               onPressed: () => showBubblesSheet<void>(
                 context,
                 title: 'Balances',
+                dark: dark,
                 trailingAction: action,
                 builder: (_) => const Text('body'),
               ),
@@ -146,7 +148,7 @@ void main() {
   });
 
   testWidgets('a custom actionIconBuilder draws the button', (tester) async {
-    BubblesSheetIconAction? seen;
+    BubblesSheetActionIcon? seen;
     await openSheet(
       tester,
       BubblesSheetAction(
@@ -181,10 +183,8 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('the theme carries actionIconBuilder through copyWith and lerp', (
-    tester,
-  ) async {
-    Widget builder(BuildContext context, BubblesSheetIconAction action) => const SizedBox();
+  test('the theme carries actionIconBuilder through copyWith, lerp, == and hashCode', () {
+    Widget builder(BuildContext context, BubblesSheetActionIcon action) => const SizedBox();
     final custom = const BubblesSheetThemeData().copyWith(
       actionIconBuilder: builder,
     );
@@ -192,6 +192,9 @@ void main() {
     expect(custom.actionIconBuilder, same(builder));
     expect(custom.copyWith().actionIconBuilder, same(builder));
     expect(custom == const BubblesSheetThemeData(), isFalse);
+    expect(custom.hashCode, isNot(const BubblesSheetThemeData().hashCode));
+    expect(custom.copyWith(), custom);
+    expect(custom.copyWith().hashCode, custom.hashCode);
     expect(
       const BubblesSheetThemeData().lerp(custom, 0.6).actionIconBuilder,
       same(builder),
@@ -200,6 +203,120 @@ void main() {
       const BubblesSheetThemeData().lerp(custom, 0.4).actionIconBuilder,
       same(buildDefaultActionIcon),
     );
+  });
+
+  Finder circleOf(String label) =>
+      find.descendant(of: find.bySemanticsLabel(label), matching: find.byType(Container)).first;
+
+  Color glyphColor(WidgetTester tester) => tester.widget<Icon>(find.byIcon(Icons.people)).color!;
+
+  testWidgets('a dark sheet draws the circle and glyph from the dark palette', (tester) async {
+    await openSheet(
+      tester,
+      BubblesSheetAction(label: 'Show people', icon: Icons.people, onTap: () {}),
+      dark: true,
+    );
+
+    final palette = const BubblesSheetThemeData().dark;
+    final decoration = tester.widget<Container>(circleOf('Show people')).decoration! as BoxDecoration;
+    expect(decoration.color, palette.closeButtonBackground);
+    expect(glyphColor(tester), palette.closeButtonIcon);
+  });
+
+  testWidgets('a disabled icon action reports disabled, has no tap, and uses disabledAction', (tester) async {
+    final handle = tester.ensureSemantics();
+    await openSheet(
+      tester,
+      BubblesSheetAction(label: 'Show people', icon: Icons.people, enabled: false, onTap: () {}),
+    );
+
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Show people')),
+      matchesSemantics(
+        label: 'Show people',
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: false,
+      ),
+    );
+    final palette = const BubblesSheetThemeData().light;
+    expect(glyphColor(tester), palette.disabledAction);
+    final decoration = tester.widget<Container>(circleOf('Show people')).decoration! as BoxDecoration;
+    expect(decoration.color, palette.closeButtonBackground);
+    handle.dispose();
+  });
+
+  testWidgets('a custom builder gets onPressed null when disabled or when onTap is null', (tester) async {
+    BubblesSheetActionIcon? seen;
+    final theme = BubblesSheetThemeData(
+      actionIconBuilder: (context, action) {
+        seen = action;
+        return const SizedBox();
+      },
+    );
+
+    await openSheet(
+      tester,
+      BubblesSheetAction(label: 'Show people', icon: Icons.people, enabled: false, onTap: () {}),
+      theme: theme,
+    );
+    expect(seen!.onPressed, isNull);
+
+    seen = null;
+    await tester.pumpWidget(const SizedBox());
+    await openSheet(
+      tester,
+      const BubblesSheetAction(label: 'Show people', icon: Icons.people, onTap: null),
+      theme: theme,
+    );
+    expect(seen!.onPressed, isNull);
+  });
+
+  testWidgets('the default button hit target is the full 44pt slot', (tester) async {
+    final handle = tester.ensureSemantics();
+    await openSheet(
+      tester,
+      BubblesSheetAction(label: 'Show people', icon: Icons.people, onTap: () {}),
+    );
+
+    expect(tester.getSize(find.bySemanticsLabel('Show people')), const Size(44, 44));
+    expect(tester.getSize(find.bySemanticsLabel('Show people')), tester.getSize(find.bySemanticsLabel('Close')));
+    handle.dispose();
+  });
+
+  testWidgets('a custom builder is laid out with tight slot-by-row constraints', (tester) async {
+    BoxConstraints? seen;
+    await openSheet(
+      tester,
+      BubblesSheetAction(label: 'Show people', icon: Icons.people, onTap: () {}),
+      theme: BubblesSheetThemeData(
+        actionIconBuilder: (context, action) => LayoutBuilder(
+          builder: (context, constraints) {
+            seen = constraints;
+            return const SizedBox(width: 36, height: 36);
+          },
+        ),
+      ),
+    );
+
+    const metrics = BubblesSheetMetrics();
+    expect(
+      seen,
+      BoxConstraints.tight(Size(metrics.headerSlotWidth, metrics.headerRowHeight)),
+    );
+  });
+
+  testWidgets('long-pressing the default button shows the label as a tooltip', (tester) async {
+    await openSheet(
+      tester,
+      BubblesSheetAction(label: 'Show people', icon: Icons.people, onTap: () {}),
+    );
+    expect(find.text('Show people'), findsNothing);
+
+    await tester.longPress(find.byIcon(Icons.people));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Show people'), findsOneWidget);
   });
 
   testWidgets(

@@ -939,9 +939,10 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
                         : action.icon != null
                         ? SizedBox(
                             width: slotWidth,
+                            height: metrics.headerRowHeight,
                             child: theme.actionIconBuilder(
                               context,
-                              BubblesSheetIconAction(
+                              BubblesSheetActionIcon(
                                 icon: action.icon!,
                                 label: action.label,
                                 onPressed: action.enabled ? action.onTap : null,
