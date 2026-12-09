@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
 
 // The sheet floats on its inset everywhere except right at the top of the large
@@ -23,4 +26,20 @@ class BubblesFlushOffset implements SheetOffset {
 
   @override
   double resolve(ViewportLayout metrics) => metrics.viewportSize.height * fraction + metrics.viewportPadding.bottom;
+}
+
+/// How far the sheet's viewport lifts its bottom edge: above the software
+/// keyboard everywhere, and on Android also above the navigation bar, which,
+/// unlike the iOS home indicator, the sheet must not float over (a 3-button
+/// bar is 48dp, deeper than the floating inset).
+///
+/// Internal: shared by the modal and paged sheets, not exported from the
+/// package barrel.
+@internal
+double bubblesSheetBottomLift(BuildContext context) {
+  final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+  if (defaultTargetPlatform != TargetPlatform.android) {
+    return keyboard;
+  }
+  return math.max(keyboard, MediaQuery.viewPaddingOf(context).bottom);
 }

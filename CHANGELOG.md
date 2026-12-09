@@ -1,3 +1,15 @@
+## 0.7.1
+
+- On Android, a sheet now sits above the navigation bar. The sheet floated a
+  fixed 16dp off the bottom edge, which suits the iOS home indicator but not
+  Android: a 3-button navigation bar is 48dp, so a bottom-anchored CTA or
+  footer ended up partly under the Back, Home and Recents buttons, and a
+  gesture bar left it on the handle. Both `showBubblesSheet` and
+  `showBubblesPagedSheet` now lift their viewport by the larger of the
+  keyboard and the navigation-bar inset on Android, the same way they already
+  lifted it for the keyboard, so the lift never engages the edge-flush either.
+  iOS is unchanged: the sheet still floats over the home indicator.
+
 ## 0.7.0
 
 - `BubblesSheetAction` takes an optional `icon`. A header that needs a toggle

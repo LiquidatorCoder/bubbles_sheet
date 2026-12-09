@@ -448,10 +448,11 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
   Widget build(BuildContext context) {
     final metrics = BubblesSheetThemeData.of(context).metrics;
     final view = MediaQuery.viewPaddingOf(context);
-    // Lift the whole floating sheet above the software keyboard so its content
-    // (fields, CTA) stays reachable. BubblesFlushOffset absorbs this inset, so the
-    // lift never triggers the edge-flush.
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    // Lift the whole floating sheet above the software keyboard (and, on Android,
+    // the navigation bar) so its content (fields, CTA) stays reachable.
+    // BubblesFlushOffset absorbs this inset, so the lift never triggers the
+    // edge-flush.
+    final bottomInset = bubblesSheetBottomLift(context);
     // Float at the configured inset everywhere; lerp to flush as the sheet
     // approaches the large detent so it kisses the device edges.
     return AnimatedBuilder(

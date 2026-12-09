@@ -288,7 +288,7 @@ class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
   Widget build(BuildContext context) {
     final metrics = BubblesSheetThemeData.of(context).metrics;
     final view = MediaQuery.viewPaddingOf(context);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final keyboard = bubblesSheetBottomLift(context);
     return AnimatedBuilder(
       animation: _flushAnim,
       builder: (_, _) {
