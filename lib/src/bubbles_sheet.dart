@@ -412,7 +412,8 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
 
 /// The modal route's viewport chrome: floats the sheet on its inset, lerps to
 /// flush as it nears the large detent, and lifts the whole sheet above the
-/// software keyboard.
+/// software keyboard and, on Android, the navigation bar (that part of the lift
+/// gives way as the sheet goes flush).
 ///
 /// The [SheetOffsetDrivenAnimation] is created ONCE in `initState` — never
 /// inside the build closure. The viewport rebuilds whenever the keyboard inset
@@ -448,20 +449,28 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
   Widget build(BuildContext context) {
     final metrics = BubblesSheetThemeData.of(context).metrics;
     final view = MediaQuery.viewPaddingOf(context);
-    // Lift the whole floating sheet above the software keyboard so its content
-    // (fields, CTA) stays reachable. BubblesFlushOffset absorbs this inset, so the
-    // lift never triggers the edge-flush.
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    // Lift the whole floating sheet above the software keyboard (and, on Android,
+    // the navigation bar) so its content (fields, CTA) stays reachable. The bar's
+    // share of the lift fades out as the sheet goes flush, so a large sheet
+    // reaches the screen's bottom edge; the chrome pads its content by what the
+    // lift gives up. BubblesFlushOffset absorbs the lift, so it never triggers
+    // the edge-flush.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final navigationBar = bubblesNavigationBarInset(context);
     // Float at the configured inset everywhere; lerp to flush as the sheet
     // approaches the large detent so it kisses the device edges.
     return AnimatedBuilder(
       animation: _flushAnim,
       builder: (_, _) {
-        final inset = lerpDouble(metrics.inset, 0, _flushAnim.value)!;
+        final flush = _flushAnim.value;
+        final inset = lerpDouble(metrics.inset, 0, flush)!;
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
           child: SheetViewport(
-            padding: EdgeInsets.only(top: view.top + metrics.topInset, bottom: bottomInset),
+            padding: EdgeInsets.only(
+              top: view.top + metrics.topInset,
+              bottom: bubblesSheetBottomLift(keyboard: keyboard, navigationBar: navigationBar, flush: flush),
+            ),
             child: widget.child,
           ),
         );
@@ -737,27 +746,49 @@ class _BubblesSheetChrome extends StatelessWidget {
           )
         : null;
 
-    return SheetContentScaffold(
-      backgroundColor: Colors.transparent,
-      // The whole sheet is already lifted above the keyboard by the viewport's
-      // bottom padding, so the bar rides up with the body. Left to react to
-      // viewInsets itself it would be hidden twice over, behind the keyboard.
-      bottomBarVisibility: const BottomBarVisibility.always(ignoreBottomInset: true),
-      topBar: _Header(
-        controller: controller,
-        detentOffsets: detentOffsets,
-        swipeDismissible: swipeDismissible,
-        title: title,
-        trailingAction: trailingAction,
-        showDragHandle: showDragHandle,
-        showCloseButton: showCloseButton,
-        dark: dark,
-        theme: BubblesSheetThemeData.of(context),
+    return _NavigationBarClearance(
+      child: SheetContentScaffold(
+        backgroundColor: Colors.transparent,
+        // The whole sheet is already lifted above the keyboard by the viewport's
+        // bottom padding, so the bar rides up with the body. Left to react to
+        // viewInsets itself it would be hidden twice over, behind the keyboard.
+        bottomBarVisibility: const BottomBarVisibility.always(ignoreBottomInset: true),
+        topBar: _Header(
+          controller: controller,
+          detentOffsets: detentOffsets,
+          swipeDismissible: swipeDismissible,
+          title: title,
+          trailingAction: trailingAction,
+          showDragHandle: showDragHandle,
+          showCloseButton: showCloseButton,
+          dark: dark,
+          theme: BubblesSheetThemeData.of(context),
+        ),
+        bottomBar: bottomBar,
+        body: Material(type: MaterialType.transparency, child: body),
       ),
-      bottomBar: bottomBar,
-      body: Material(type: MaterialType.transparency, child: body),
     );
   }
+}
+
+/// Pads the sheet's content by the part of the Android navigation bar the sheet
+/// now covers. The viewport lift gives way to the edge-flush, and read from
+/// inside the sheet `viewPadding.bottom` is exactly what the lift no longer
+/// clears, so body, CTA and footer stay above the bar at every flush value.
+///
+/// Always in the tree (a zero padding on iOS) so the scaffold's element, and the
+/// field state under it, is never remounted; a separate widget so only this
+/// `Padding` rebuilds while the lift changes.
+class _NavigationBarClearance extends StatelessWidget {
+  const _NavigationBarClearance({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: bubblesNavigationBarInset(context)),
+    child: child,
+  );
 }
 
 class _BottomChrome extends StatelessWidget {
