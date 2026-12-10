@@ -248,7 +248,8 @@ class BubblesPagedSheetCircleButton extends StatelessWidget {
 
 /// Viewport chrome for a paged modal sheet: floats the sheet on its inset,
 /// lerps to flush as it nears the large detent, and lifts the whole sheet above
-/// the software keyboard. Drop into `ModalSheetRoute.viewportBuilder`.
+/// the software keyboard and, on Android, the navigation bar (that part of the
+/// lift gives way as the sheet goes flush). Drop into `ModalSheetRoute.viewportBuilder`.
 ///
 /// The [SheetOffsetDrivenAnimation] is created ONCE in `initState` — never in
 /// the build closure. The viewport rebuilds on every keyboard-inset change;
@@ -288,15 +289,20 @@ class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
   Widget build(BuildContext context) {
     final metrics = BubblesSheetThemeData.of(context).metrics;
     final view = MediaQuery.viewPaddingOf(context);
-    final keyboard = bubblesSheetBottomLift(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final navigationBar = bubblesNavigationBarInset(context);
     return AnimatedBuilder(
       animation: _flushAnim,
       builder: (_, _) {
-        final inset = lerpDouble(metrics.inset, 0, _flushAnim.value)!;
+        final flush = _flushAnim.value;
+        final inset = lerpDouble(metrics.inset, 0, flush)!;
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
           child: SheetViewport(
-            padding: EdgeInsets.only(top: view.top + metrics.topInset, bottom: keyboard),
+            padding: EdgeInsets.only(
+              top: view.top + metrics.topInset,
+              bottom: bubblesSheetBottomLift(keyboard: keyboard, navigationBar: navigationBar, flush: flush),
+            ),
             child: widget.child,
           ),
         );
