@@ -21,7 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const screen = Size(400, 800);
   const frame = Duration(milliseconds: 16);
-  const barrierAlpha = 0x52 / 255;
+  const barrierAlpha = 0x33 / 255;
 
   tearDown(BubblesDeviceCornerRadius.resetForTesting);
 
