@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// The sheet's [SheetController] must outlive the sheet subtree.
 ///
-/// A sheet popped with the keyboard up spends its whole 360ms exit transition
+/// A sheet popped with the keyboard up spends its whole 300ms exit transition
 /// still mounted, attached to the controller and relaying out as the keyboard
 /// collapses. Disposing the controller when the route's future *completes* (the
 /// start of that exit) leaves the live sheet driving a dead controller:
@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const screen = Size(400, 800);
   const keyboard = 300.0;
-  const exit = Duration(milliseconds: 360);
+  const exit = Duration(milliseconds: 300);
 
   tearDown(BubblesDeviceCornerRadius.resetForTesting);
 
