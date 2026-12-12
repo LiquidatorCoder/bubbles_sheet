@@ -83,6 +83,7 @@ completion gate reads.
 | `floating_bottom_radius_test.dart` | floating bottom corners never tighter than the top |
 | `gesture_physics_test.dart` | the rubber band at the edges, momentum snapping, velocity-seeded settle and swipe-dismiss exit, and no bounce unless a finger threw the sheet |
 | `keyboard_lift_test.dart` | content, CTA and footer staying above the keyboard |
+| `native_transition_test.dart` | button/barrier/back open and close following UIKit's measured springs frame by frame, from the sheet's own distance to the screen bottom, with the barrier linear in the sheet's position |
 | `paged_sheet_test.dart` | paged-flow teardown |
 | `partial_detent_float_test.dart` | partial detents floating inset, with rounded corners |
 | `sheet_teardown_test.dart` | the `SheetController` outliving the sheet subtree |

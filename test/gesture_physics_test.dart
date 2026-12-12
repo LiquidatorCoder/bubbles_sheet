@@ -331,7 +331,7 @@ void main() {
       for (var i = 1; i < enterTops.length; i++) {
         expect(enterTops[i], lessThanOrEqualTo(enterTops[i - 1] + 0.01), reason: 'entrance is monotonic: $enterTops');
       }
-      // The iOS sheet curve is front-loaded: well over half the way in by a third of the time.
+      // The iOS sheet spring is front-loaded: well over half the way in by a third of the time.
       final third = enterTops[(enterTops.length / 3).floor() - 1];
       expect((screen.height - third) / (screen.height - rest), greaterThan(0.5), reason: '$enterTops');
 
@@ -353,7 +353,7 @@ void main() {
       final exitThird = exitTops[(exitMs / 16 / 3).floor() - 1];
       expect((exitThird - rest) / (screen.height - rest), greaterThan(0.5), reason: '$exitTops');
 
-      expect(exitMs, lessThanOrEqualTo(340), reason: 'exit took ${exitMs}ms');
+      expect(exitMs, lessThanOrEqualTo(560), reason: 'exit took ${exitMs}ms');
       expect(enterMs, greaterThanOrEqualTo(480), reason: 'entrance took ${enterMs}ms');
       expect(exitMs, lessThan(enterMs));
     });
