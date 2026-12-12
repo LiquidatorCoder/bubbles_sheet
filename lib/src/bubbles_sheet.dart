@@ -72,7 +72,7 @@ class _TopInsetAwareViewportOffset implements SheetOffset {
 }
 
 const List<BubblesSheetDetent> _kDefaultDetents = [BubblesSheetDetent.fit, BubblesSheetDetent.large];
-const Color _kDefaultBarrierColor = Color(0x52000000);
+const Color _kDefaultBarrierColor = Color(0x33000000);
 
 /// The options shared by [showBubblesSheet] and [BubblesSheetPage], and the one
 /// place their checks live.
