@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
@@ -11,22 +12,39 @@ import 'package:smooth_sheets/smooth_sheets.dart';
 // barrier or the back gesture drives it (a drag takes over, see
 // [BubblesSheetRoute]).
 //
-// Entrance: 500 ms on the iOS sheet curve, cubic-bezier(0.32, 0.72, 0, 1): it
-// covers most of the way in the first third and spends the rest settling,
-// which is why it has to run longer than a plain ease-out to read as smooth.
+// Both directions are springs on the route's animation controller, measured
+// from UIKit's `sheetPresentationController` (iOS 26.5, 60 fps recordings of
+// the sheet's top edge; fit residual about 1pt rms):
 //
-// Exit: faster than the entrance, 300 ms, because the user has already decided
-// and is waiting for the screen back. It is the entrance curve mirrored in
-// time, so the sheet leaves fast off the line and eases out as it clears the
-// edge. Neither overshoots: a bounce belongs to a released drag only.
+//  * present: critically damped (ratio 1.00), omega 18.4 s^-1, so
+//    stiffness 338.6 and damping 36.8 at mass 1. 99% at 361 ms, 99.9% at 502 ms;
+//  * dismiss: slightly overdamped (ratio 1.04), omega 19.2 s^-1, so
+//    stiffness 368.6 and damping 39.9 at mass 1. 99% at 376 ms.
+//
+// Neither overshoots: a bounce belongs to a released drag only. The controller
+// value is the fraction of the sheet's travel still to go (see
+// [_SheetTravelTransition]), so the transition itself is linear.
+@internal
+final SpringDescription kBubblesOpenSpring = SpringDescription.withDampingRatio(
+  mass: 1,
+  stiffness: 338.6,
+  ratio: 1,
+);
+@internal
+final SpringDescription kBubblesCloseSpring = SpringDescription.withDampingRatio(
+  mass: 1,
+  stiffness: 368.6,
+  ratio: 1.04,
+);
+
+/// A nominal duration, long enough for the open spring to be within a pixel
+/// (99.9% at 502 ms). The springs ignore it: the route's simulations decide how
+/// long a transition runs. It only has to exist because `ModalSheetRoute` takes
+/// one, it sizes the animation controller's own fallback `animateTo` (never
+/// reached for a rebound, which is a spring too), and smooth_sheets sizes its
+/// released-page fallback animation from it.
 @internal
 const Duration kBubblesSheetTransitionDuration = Duration(milliseconds: 500);
-@internal
-const Duration kBubblesSheetReverseTransitionDuration = Duration(milliseconds: 300);
-@internal
-const Curve kBubblesSheetTransitionCurve = Cubic(0.32, 0.72, 0, 1);
-@internal
-final Curve kBubblesSheetReverseTransitionCurve = kBubblesSheetTransitionCurve.flipped;
 
 /// When a drag released below the lowest detent dismisses the sheet.
 ///
@@ -103,40 +121,61 @@ class BubblesSheetRoute<T> extends ModalSheetRoute<T> {
        super(
          swipeDismissSensitivity: kBubblesSwipeDismissSensitivity,
          transitionDuration: kBubblesSheetTransitionDuration,
-         transitionCurve: kBubblesSheetTransitionCurve,
+         // The springs shape the motion; the transition itself is linear.
+         transitionCurve: Curves.linear,
        );
 
   final SheetController _sheetController;
   _DragTrackingController? _dragController;
 
   @override
-  Duration get reverseTransitionDuration => kBubblesSheetReverseTransitionDuration;
-
-  @override
   AnimationController createAnimationController() {
     return _dragController = _DragTrackingController(
       duration: transitionDuration,
-      reverseDuration: reverseTransitionDuration,
       debugLabel: debugLabel,
       vsync: navigator!,
+      tolerance: _tolerance,
     );
   }
 
-  /// A swipe-to-dismiss release leaves at the finger's speed instead of
-  /// restarting a fixed-duration curve; any other pop uses the curve.
-  @override
-  Simulation? createSimulation({required bool forward}) {
-    if (forward) return null;
-    final velocity = _dragController?.takeReleaseVelocity();
-    if (velocity == null) return null;
-    return _ThrowSimulation(from: controller!.value, speed: -velocity);
+  /// Within about half a physical pixel of the sheet's travel, in controller
+  /// units. A sheet that has laid out knows its own travel (see
+  /// [_RenderSheetTravel.travelFor]); before that, the navigator's height is
+  /// the longest it can be.
+  Tolerance _tolerance() {
+    final context = navigator?.context;
+    final box = context?.findRenderObject();
+    final navigatorHeight = box is RenderBox && box.hasSize ? box.size.height : 800.0;
+    final travel = _RenderSheetTravel.travelFor(_sheetController.metrics, navigatorHeight);
+    final devicePixelRatio = context == null ? 1.0 : View.maybeOf(context)?.devicePixelRatio ?? 1.0;
+    final distance = 0.5 / (devicePixelRatio * math.max(travel, 1));
+    return Tolerance(distance: distance, velocity: distance * 20);
   }
 
-  /// Linear while a finger (or its release) drives the animation, so the sheet
-  /// tracks it 1:1; otherwise the entrance curve going in and the exit curve
-  /// going out. Picking by status, as `CurvedAnimation` does, moves the sheet
-  /// abruptly if a close interrupts the entrance, which is accepted: the same
-  /// holds for Flutter's own routes.
+  /// Opening and closing are springs on the controller value. A swipe-to-dismiss
+  /// release leaves at the finger's speed instead (see [_ThrowSimulation]).
+  ///
+  /// Both start from where the controller is, so closing a half-open sheet
+  /// carries on from that position (without its speed).
+  @override
+  Simulation? createSimulation({required bool forward}) {
+    final from = controller!.value;
+    if (forward) {
+      return SpringSimulation(kBubblesOpenSpring, from, 1, 0, snapToEnd: true, tolerance: _tolerance());
+    }
+    final velocity = _dragController?.takeReleaseVelocity();
+    if (velocity != null) return _ThrowSimulation(from: from, speed: -velocity);
+    return SpringSimulation(kBubblesCloseSpring, from, 0, 0, snapToEnd: true, tolerance: _tolerance());
+  }
+
+  /// Linear in the sheet's position, which is what the barrier follows during a
+  /// button, barrier or back driven open and close (while a finger drives the
+  /// route, smooth_sheets ties the barrier to the sheet's visibility instead).
+  @override
+  Curve get barrierCurve => Curves.linear;
+
+  /// Slides the sheet by its own distance to the bottom of the screen; see
+  /// [_SheetTravelTransition].
   @override
   Widget buildTransitions(
     BuildContext context,
@@ -144,16 +183,10 @@ class BubblesSheetRoute<T> extends ModalSheetRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final Curve curve;
-    if (navigator?.userGestureInProgress ?? false) {
-      curve = Curves.linear;
-    } else if (animation.status == AnimationStatus.reverse) {
-      curve = kBubblesSheetReverseTransitionCurve;
-    } else {
-      curve = kBubblesSheetTransitionCurve;
-    }
-    return SlideTransition(
-      position: animation.drive(Tween(begin: const Offset(0, 1), end: Offset.zero).chain(CurveTween(curve: curve))),
+    return _SheetTravelTransition(
+      animation: animation,
+      controller: _sheetController,
+      userGestureInProgress: () => navigator?.userGestureInProgress ?? false,
       child: child,
     );
   }
@@ -183,7 +216,10 @@ class BubblesSheetRoute<T> extends ModalSheetRoute<T> {
 /// instead, [_staleAfter] after the last one, so a release after a pause is not
 /// a fling.
 class _DragTrackingController extends AnimationController {
-  _DragTrackingController({super.duration, super.reverseDuration, super.debugLabel, required super.vsync});
+  _DragTrackingController({super.duration, super.debugLabel, required super.vsync, required this.tolerance});
+
+  /// How close to its target a rebound spring has to be to end.
+  final Tolerance Function() tolerance;
 
   /// How far back the speed is read: long enough to smooth frame-to-frame
   /// jitter, short enough to be the speed at release rather than the average
@@ -232,14 +268,16 @@ class _DragTrackingController extends AnimationController {
     return variance == 0 ? 0 : covariance / variance;
   }
 
-  /// A rebound to fully open (the release did not dismiss) carries the finger's
-  /// speed on a critically damped spring instead of restarting a curve.
-  /// [upperBound] clamps it, so a throw upwards cannot overshoot.
+  /// A rebound to fully open (the release did not dismiss) is the open spring
+  /// seeded with the finger's speed instead of a restarted curve. [upperBound]
+  /// clamps it, so a throw upwards cannot overshoot.
   @override
   TickerFuture animateTo(double target, {Duration? duration, Curve curve = Curves.linear}) {
-    final velocity = target == upperBound && value < upperBound ? takeReleaseVelocity() : null;
-    if (velocity == null) return super.animateTo(target, duration: duration, curve: curve);
-    return animateWith(SpringSimulation(kBubblesReboundSpring, value, target, velocity, snapToEnd: true));
+    if (target != upperBound || value >= upperBound) return super.animateTo(target, duration: duration, curve: curve);
+    final velocity = takeReleaseVelocity() ?? 0;
+    return animateWith(
+      SpringSimulation(kBubblesOpenSpring, value, target, velocity, snapToEnd: true, tolerance: tolerance()),
+    );
   }
 
   @override
@@ -248,12 +286,6 @@ class _DragTrackingController extends AnimationController {
     super.dispose();
   }
 }
-
-/// The spring a non-dismissing swipe release rebounds with: critically damped,
-/// omega 18 s^-1. About 0.4 s to settle a 30% pull, with no overshoot of its own
-/// (the controller clamps at fully open anyway).
-@internal
-final SpringDescription kBubblesReboundSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 324, ratio: 1);
 
 /// The slowest a swipe-to-dismiss leaves at, in viewport heights per second
 /// (0.4 is about 320 px/s on an 800 px viewport).
@@ -292,4 +324,129 @@ class _ThrowSimulation extends Simulation {
 
   @override
   bool isDone(double time) => x(time) <= 0;
+}
+
+/// Slides its child down by `(1 - animation.value)` of the sheet's travel.
+///
+/// A button, barrier or back driven transition travels the sheet's own distance
+/// to the bottom of the screen, as UIKit's does: at value 0 the sheet's top edge
+/// sits exactly on the screen's bottom edge, however short the sheet is, and a
+/// short sheet covers less ground in the same time. That distance is `D = H -
+/// (viewport height - offset)`: the sheet's top is `offset` above the viewport's
+/// bottom, and the viewport starts at the
+/// top of the route, so the floating inset and the navigation-bar lift below it
+/// are inside `H - viewport height`). It is read from the
+/// [SheetController]'s metrics when painting, which is after the sheet has laid
+/// out, so the first frame of an open already has the sheet's real extent.
+///
+/// While `navigator.userGestureInProgress` is set the travel is the navigator's
+/// height instead (`H`): smooth_sheets' swipe-to-dismiss writes the route value
+/// as `draggedDistance = H * (1 - value)` and its release rules rely on that.
+/// The two agree at value 1 and at value 0, which is where a drag starts and
+/// ends from rest. The accepted edge: grabbing the sheet mid-open switches the
+/// mapping, so the sheet jumps by the difference of the two, scaled by how far
+/// from rest it still was.
+class _SheetTravelTransition extends SingleChildRenderObjectWidget {
+  const _SheetTravelTransition({
+    required this.animation,
+    required this.controller,
+    required this.userGestureInProgress,
+    required super.child,
+  });
+
+  final Animation<double> animation;
+  final SheetController controller;
+  final ValueGetter<bool> userGestureInProgress;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSheetTravel(
+    animation: animation,
+    controller: controller,
+    userGestureInProgress: userGestureInProgress,
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSheetTravel renderObject) {
+    renderObject
+      ..animation = animation
+      ..controller = controller
+      ..userGestureInProgress = userGestureInProgress;
+  }
+}
+
+class _RenderSheetTravel extends RenderProxyBox {
+  _RenderSheetTravel({
+    required Animation<double> animation,
+    required SheetController controller,
+    required this.userGestureInProgress,
+  }) : _animation = animation,
+       _controller = controller;
+
+  ValueGetter<bool> userGestureInProgress;
+
+  Animation<double> _animation;
+  // Write-only: the render object never reads it back, the widget owns it.
+  // ignore: avoid_setters_without_getters
+  set animation(Animation<double> value) {
+    if (value == _animation) return;
+    if (attached) _animation.removeListener(markNeedsPaint);
+    _animation = value;
+    if (attached) _animation.addListener(markNeedsPaint);
+    markNeedsPaint();
+  }
+
+  SheetController _controller;
+  // Write-only: the render object never reads it back, the widget owns it.
+  // ignore: avoid_setters_without_getters
+  set controller(SheetController value) {
+    if (value == _controller) return;
+    _controller = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _animation.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _animation.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  Offset get _translation {
+    final remaining = 1 - _animation.value;
+    if (remaining <= 0) return Offset.zero;
+    final travel = userGestureInProgress() ? size.height : travelFor(_controller.metrics, size.height);
+    return Offset(0, remaining * travel);
+  }
+
+  /// The sheet's distance to the bottom of a route [height] tall; [height]
+  /// itself when the sheet has not laid out yet.
+  static double travelFor(SheetMetrics? metrics, double height) {
+    if (metrics == null) return height;
+    return math.max(0, height - (metrics.viewportSize.height - metrics.offset));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    return result.addWithPaintOffset(
+      offset: _translation,
+      position: position,
+      hitTest: (result, position) => super.hitTestChildren(result, position: position),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child != null) super.paint(context, offset + _translation);
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final translation = _translation;
+    transform.translateByDouble(translation.dx, translation.dy, 0, 1);
+  }
 }
