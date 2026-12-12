@@ -81,12 +81,13 @@ completion gate reads.
 | `drag_handle_semantics_test.dart` | the grabber's screen-reader label and actions |
 | `fit_detent_test.dart` | `fit` snapping back to the natural content height |
 | `floating_bottom_radius_test.dart` | floating bottom corners never tighter than the top |
+| `gesture_physics_test.dart` | the rubber band at the edges, momentum snapping, velocity-seeded settle and swipe-dismiss exit, and no bounce unless a finger threw the sheet |
 | `keyboard_lift_test.dart` | content, CTA and footer staying above the keyboard |
 | `paged_sheet_test.dart` | paged-flow teardown |
 | `partial_detent_float_test.dart` | partial detents floating inset, with rounded corners |
 | `sheet_teardown_test.dart` | the `SheetController` outliving the sheet subtree |
 | `show_paged_sheet_test.dart` | `showBubblesPagedSheet`'s lifecycle and header close |
-| `snap_spring_test.dart` | snapping to a detent quickly, without overshoot |
+| `snap_spring_test.dart` | snapping to a detent quickly, with at most a slight overshoot |
 | `swipe_dismiss_test.dart` | when a downward release below the lowest detent dismisses |
 
 There are **no golden tests** — nothing calls `matchesGoldenFile`, so there is no golden

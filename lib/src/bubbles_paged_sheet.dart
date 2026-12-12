@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:bubbles_sheet/src/bubbles_sheet_theme.dart';
 import 'package:bubbles_sheet/src/device_corner_radius.dart';
 import 'package:bubbles_sheet/src/flush_offset.dart';
+import 'package:bubbles_sheet/src/sheet_physics.dart';
 import 'package:bubbles_sheet/src/sheet_route.dart';
 import 'package:bubbles_sheet/src/sheet_surface.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
@@ -63,7 +64,7 @@ Future<T?> showBubblesPagedSheet<T extends Object?>(
       viewportBuilder: (ctx, child) => BubblesPagedSheetViewport(controller: controller, child: child),
       builder: (ctx) => PagedSheet(
         controller: controller,
-        physics: ClampingSheetPhysics(spring: kBubblesSnapSpring),
+        physics: ClampingSheetPhysics(spring: kBubblesPagedSnapSpring),
         decoration: SheetDecorationBuilder(
           size: SheetSize.stretch,
           builder: (ctx, child) => BubblesPagedSheetSurface(controller: controller, child: child),

@@ -4,6 +4,7 @@ import 'package:bubbles_sheet/src/bubbles_sheet_actions.dart';
 import 'package:bubbles_sheet/src/bubbles_sheet_theme.dart';
 import 'package:bubbles_sheet/src/device_corner_radius.dart';
 import 'package:bubbles_sheet/src/flush_offset.dart';
+import 'package:bubbles_sheet/src/sheet_physics.dart';
 import 'package:bubbles_sheet/src/sheet_route.dart';
 import 'package:bubbles_sheet/src/sheet_surface.dart';
 import 'package:flutter/foundation.dart';
@@ -132,7 +133,8 @@ class _SheetOptions {
 
 /// Push a modal sheet with the Bubbles chrome.
 ///
-/// Built on `ModalSheetRoute` with `BouncingSheetPhysics` and the iOS-style
+/// Built on `ModalSheetRoute` with iOS-style rubber-banding, velocity-seeded
+/// settling and the iOS-style
 /// scroll-to-drag handoff (`SheetScrollHandlingBehavior.onlyFromTop`). The
 /// parent route stays put — this doesn't recede the underlying screen.
 ///
@@ -555,14 +557,14 @@ class _BubblesSheetState extends State<_BubblesSheet> {
   void _configure() {
     final snaps = widget.detents.map(_toOffset).toList();
     _detentOffsets = snaps;
-    _snapGrid = snaps.length == 1 ? SheetSnapGrid.single(snap: snaps.single) : SheetSnapGrid(snaps: snaps);
+    _snapGrid = BubblesMomentumSnapGrid(snaps: snaps);
 
-    // Fit-only sheets shouldn't bounce up past their natural size - bouncing
-    // would expose the barrier above the sheet for no reason. Multi-detent
-    // sheets get the iOS-style bounce + spring snap.
-    _physics = widget.fitOnly
-        ? ClampingSheetPhysics(spring: kBubblesSnapSpring)
-        : const BubblesSnappyBouncingSheetPhysics(bounceExtent: 16);
+    // Every sheet rubber-bands at its edges and settles with the release
+    // velocity. A fit-only sheet used to be clamped so it could not lift off its
+    // content and expose the barrier above it; its surface is `SheetSize.stretch`,
+    // so an upward drag now stretches the sheet from a fixed bottom edge instead
+    // of lifting it, and there is nothing to expose.
+    _physics = const BubblesSheetPhysics();
 
     // onlyFromTop: the iOS handoff. Inner scrollables consume drag until they
     // hit the top, then the sheet starts moving. Removes the "I scrolled up but

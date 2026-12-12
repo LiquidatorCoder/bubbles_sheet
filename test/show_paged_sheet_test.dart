@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const screen = Size(400, 800);
   const keyboard = 300.0;
-  const exit = Duration(milliseconds: 360);
+  const exit = Duration(milliseconds: 300);
 
   tearDown(BubblesDeviceCornerRadius.resetForTesting);
 

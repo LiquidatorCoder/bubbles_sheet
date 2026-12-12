@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Pins the snap feel: after the finger lifts, the sheet reaches its detent
-/// quickly and without overshooting it. smooth_sheets' default spring is
-/// overdamped (a long creeping tail); ours is critically damped and stiffer.
+/// quickly, with at most a slight bounce past it. smooth_sheets' default spring
+/// is overdamped (a long creeping tail); ours is stiffer and slightly
+/// underdamped, so a throw lands with a small overshoot, never a wobble.
 void main() {
   const screen = Size(400, 800);
+  // The most a released drag may carry past its detent, in px.
+  const maxOvershoot = 12.0;
 
   tearDown(BubblesDeviceCornerRadius.resetForTesting);
 
@@ -62,26 +65,26 @@ void main() {
     return (ms: ms, finalTop: rest, tops: tops);
   }
 
-  testWidgets('drag up to large: settles within 450 ms and does not overshoot', (tester) async {
+  testWidgets('drag up to large: settles within 450 ms with at most a slight overshoot', (tester) async {
     await openSheet(tester);
     final startTop = tester.getTopLeft(find.text('Snap')).dy;
     final r = await releaseAndTrack(tester, const Offset(0, -400));
     expect(r.finalTop, lessThan(startTop), reason: 'sheet should have grown to large');
     expect(r.ms, lessThanOrEqualTo(450), reason: 'tops: ${r.tops}');
-    // Going up: overshoot would carry the header above the final position.
+    // Going up: overshoot carries the header above the final position.
     final minTop = r.tops.reduce((a, b) => a < b ? a : b);
-    expect(minTop, greaterThanOrEqualTo(r.finalTop - 1), reason: 'tops: ${r.tops}');
+    expect(minTop, greaterThanOrEqualTo(r.finalTop - maxOvershoot), reason: 'tops: ${r.tops}');
   });
 
-  testWidgets('drag down to fit: settles within 450 ms and does not overshoot', (tester) async {
+  testWidgets('drag down to fit: settles within 450 ms with at most a slight overshoot', (tester) async {
     await openSheet(tester);
     final fitTop = tester.getTopLeft(find.text('Snap')).dy;
     await releaseAndTrack(tester, const Offset(0, -400));
     final r = await releaseAndTrack(tester, const Offset(0, 400));
     expect(r.finalTop, moreOrLessEquals(fitTop, epsilon: 1));
     expect(r.ms, lessThanOrEqualTo(450), reason: 'tops: ${r.tops}');
-    // Going down: overshoot would carry the header below the final position.
+    // Going down: overshoot carries the header below the final position.
     final maxTop = r.tops.reduce((a, b) => a > b ? a : b);
-    expect(maxTop, lessThanOrEqualTo(r.finalTop + 1), reason: 'tops: ${r.tops}');
+    expect(maxTop, lessThanOrEqualTo(r.finalTop + maxOvershoot), reason: 'tops: ${r.tops}');
   });
 }
