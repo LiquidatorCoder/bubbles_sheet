@@ -1,3 +1,13 @@
+## Unreleased
+
+- The default barrier behind `showBubblesSheet`, `BubblesSheetPage` and
+  `showBubblesPagedSheet` now dims the screen to 20% black instead of about
+  32%. Measured frame by frame against a native iOS 26.5 sheet, UIKit dims the
+  presenting screen to roughly 20% black at full presentation, so the old
+  default read noticeably heavier than the system sheet it sits beside. Apps
+  that want the darker look can still pass
+  `barrierColor: const Color(0x52000000)`.
+
 ## 0.7.1
 
 - On Android, a sheet now sits above the navigation bar. The sheet floated a

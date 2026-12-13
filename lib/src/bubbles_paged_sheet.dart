@@ -48,7 +48,7 @@ Future<T?> showBubblesPagedSheet<T extends Object?>(
   required WidgetBuilder builder,
   bool barrierDismissible = true,
   bool swipeDismissible = true,
-  Color barrierColor = const Color(0x52000000),
+  Color barrierColor = const Color(0x33000000),
   bool useRootNavigator = true,
 }) {
   BubblesSheetThemeData.of(context).haptics.onPresent?.call();
