@@ -1,3 +1,18 @@
+## 0.8.1
+
+- A sheet pulled past its top detent by its scrolling content, rather than by
+  its header, springs back again. In 0.8.0 such a release could leave the sheet
+  hanging tens of points above its detent and creeping home over several
+  seconds, after a slow release as much as a flick, and worst on Android with
+  content short enough not to scroll. smooth_sheets settles that case with the
+  content's own scroll physics, restarted from rest on every frame, and each
+  step went back through the new rubber band, which gives only a few pixels a
+  frame on the way home. The release, and a fling that runs a list into its end
+  and carries the sheet past its detent, now hand the sheet to the same spring
+  a header drag settles with. The list stops its own animation at the same
+  time, so it takes taps again as soon as the sheet is back. The rubber band
+  while dragging, and the opening and closing springs, are unchanged.
+
 ## 0.8.0
 
 - Opening and closing now follow the native iOS sheet frame by frame. A
