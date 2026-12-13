@@ -1,12 +1,31 @@
-## Unreleased
+## 0.8.0
 
+- Opening and closing now follow the native iOS sheet frame by frame. A
+  UIKit sheet on iOS 26.5 was screen-recorded and its top edge tracked in every
+  frame: it opens on a critically damped spring that is 99% of the way in at
+  about 360 ms, and closes on a slightly stiffer one, about 375 ms to 99%. The
+  sheet used to slide in over a fixed-length curve and travel a whole screen
+  height, so a short sheet spent its first frames off-screen and then arrived
+  late. A sheet opened or closed by a button, a barrier tap or the back
+  gesture now runs on those measured springs, travels only its own distance
+  from the bottom edge, and the barrier fades in step with it. Measured the
+  same way, the Bubbles sheet stays within about a point of the native curve
+  on every frame.
 - The default barrier behind `showBubblesSheet`, `BubblesSheetPage` and
   `showBubblesPagedSheet` now dims the screen to 20% black instead of about
-  32%. Measured frame by frame against a native iOS 26.5 sheet, UIKit dims the
-  presenting screen to roughly 20% black at full presentation, so the old
-  default read noticeably heavier than the system sheet it sits beside. Apps
-  that want the darker look can still pass
+  32%. The same recording shows UIKit dimming the presenting screen to roughly
+  20% black, so the old default read noticeably heavier than the system sheet
+  it sits beside. Apps that want the darker look can still pass
   `barrierColor: const Color(0x52000000)`.
+- Dragging now carries the finger's speed. Pulling past the largest detent,
+  or up on a sheet that cannot grow, meets a rubber band that resists more the
+  further it is pulled instead of a hard stop. A flick is projected forward
+  from its release velocity, so a quick throw lands on the detent it is
+  heading for rather than the nearest one, and the settle starts at the speed
+  the finger left with. A downward swipe that dismisses keeps that speed into
+  the exit instead of restarting a fixed animation, and a swipe that does not
+  dismiss springs back from the finger's velocity. A paged sheet settles the
+  same way.
 
 ## 0.7.1
 
