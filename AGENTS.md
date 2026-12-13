@@ -14,11 +14,14 @@ A **published Dart/Flutter widget package** (`bubbles_sheet`, version `0.5.0` in
   `bubbles_paged_sheet.dart` (`showBubblesPagedSheet` and the paged-flow chrome),
   `bubbles_sheet_theme.dart` (`BubblesSheetThemeData` and friends),
   `bubbles_sheet_actions.dart` (`BubblesSheetCta`/`BubblesSheetAction`),
-  `device_corner_radius.dart` (`BubblesDeviceCornerRadius`). Three more are internal and
-  not exported: `sheet_route.dart` (the route that owns the `SheetController`, the snap
-  spring and the swipe-dismiss rule), `sheet_surface.dart` (where the painted surface ends
-  and how its corners round, resolved at paint time) and `flush_offset.dart` (the
-  keyboard-aware edge-flush threshold shared by both sheets).
+  `device_corner_radius.dart` (`BubblesDeviceCornerRadius`). Five more are internal and
+  not exported: `sheet_route.dart` (the route that owns the `SheetController` and the
+  swipe-dismiss rule), `sheet_physics.dart` (the rubber band, the snap spring and the
+  momentum snap grid), `scroll_overdrag_settle.dart` (hands a sheet its scrolling content
+  pulled past the top detent back to that snap spring, which smooth_sheets' scroll-driven
+  settle never reaches), `sheet_surface.dart` (where the painted surface ends and how its
+  corners round, resolved at paint time) and `flush_offset.dart` (the keyboard-aware
+  edge-flush threshold shared by both sheets).
 - The barrel **also re-exports `package:smooth_sheets/smooth_sheets.dart` wholesale**, so
   consumers get `SheetController`, `ModalSheetRoute` and friends from one import. Dropping
   that re-export breaks downstream imports that have nothing to do with this package's own
@@ -88,6 +91,7 @@ completion gate reads.
 | `partial_detent_float_test.dart` | partial detents floating inset, with rounded corners |
 | `sheet_teardown_test.dart` | the `SheetController` outliving the sheet subtree |
 | `show_paged_sheet_test.dart` | `showBubblesPagedSheet`'s lifecycle and header close |
+| `scroll_overdrag_test.dart` | a sheet pulled past its top detent by its scrolling content (slow release, flick, a list flung into its end) back at the detent within 1 s, with the content still taking taps |
 | `snap_spring_test.dart` | snapping to a detent quickly, with at most a slight overshoot |
 | `swipe_dismiss_test.dart` | when a downward release below the lowest detent dismisses |
 

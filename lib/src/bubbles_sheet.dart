@@ -4,6 +4,7 @@ import 'package:bubbles_sheet/src/bubbles_sheet_actions.dart';
 import 'package:bubbles_sheet/src/bubbles_sheet_theme.dart';
 import 'package:bubbles_sheet/src/device_corner_radius.dart';
 import 'package:bubbles_sheet/src/flush_offset.dart';
+import 'package:bubbles_sheet/src/scroll_overdrag_settle.dart';
 import 'package:bubbles_sheet/src/sheet_physics.dart';
 import 'package:bubbles_sheet/src/sheet_route.dart';
 import 'package:bubbles_sheet/src/sheet_surface.dart';
@@ -587,6 +588,21 @@ class _BubblesSheetState extends State<_BubblesSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = _BubblesSheetChrome(
+      controller: widget.controller,
+      detentOffsets: _detentOffsets,
+      swipeDismissible: widget.swipeDismissible,
+      title: widget.title,
+      trailingAction: widget.trailingAction,
+      showCloseButton: widget.showCloseButton,
+      showDragHandle: widget.showDragHandle,
+      primaryCta: widget.primaryCta,
+      primaryCtaBuilder: widget.primaryCtaBuilder,
+      primaryCtaListenable: widget.primaryCtaListenable,
+      footer: widget.footer,
+      dark: widget.dark,
+      body: widget.body,
+    );
     return Sheet(
       controller: widget.controller,
       initialOffset: _toOffset(widget.initialDetent),
@@ -604,21 +620,12 @@ class _BubblesSheetState extends State<_BubblesSheet> {
           child: child,
         ),
       ),
-      child: _BubblesSheetChrome(
-        controller: widget.controller,
-        detentOffsets: _detentOffsets,
-        swipeDismissible: widget.swipeDismissible,
-        title: widget.title,
-        trailingAction: widget.trailingAction,
-        showCloseButton: widget.showCloseButton,
-        showDragHandle: widget.showDragHandle,
-        primaryCta: widget.primaryCta,
-        primaryCtaBuilder: widget.primaryCtaBuilder,
-        primaryCtaListenable: widget.primaryCtaListenable,
-        footer: widget.footer,
-        dark: widget.dark,
-        body: widget.body,
-      ),
+      child: widget.fitOnly
+          ? chrome
+          : BubblesScrollOverdragSettle(
+              controller: widget.controller,
+              child: chrome,
+            ),
     );
   }
 }
