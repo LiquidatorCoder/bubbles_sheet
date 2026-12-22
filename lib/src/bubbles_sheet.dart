@@ -432,7 +432,7 @@ class _BubblesSheetViewport extends StatefulWidget {
 }
 
 class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
-  late BubblesFlush _flush;
+  late final BubblesFlush _flush;
   Size? _outerSize;
   double? _topPadding;
   double? _keyboard;
@@ -442,15 +442,6 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
   void initState() {
     super.initState();
     _flush = BubblesFlush(widget.controller);
-  }
-
-  @override
-  void didUpdateWidget(_BubblesSheetViewport oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.controller != oldWidget.controller) {
-      _flush.dispose();
-      _flush = BubblesFlush(widget.controller)..scheduleSync();
-    }
   }
 
   @override
@@ -682,9 +673,8 @@ class _BubblesSheetSurface extends StatefulWidget {
 }
 
 class _BubblesSheetSurfaceState extends State<_BubblesSheetSurface> {
-  ValueListenable<double>? _sharedFlush;
-  late Animation<double> _flushAnim;
-  // Built once per controller/flush source, never per build: SheetDecorationBuilder
+  late final Animation<double> _flushAnim;
+  // Built once, never per build: SheetDecorationBuilder
   // rebuilds this surface on every layout tick, and every new painter re-subscribes
   // to its repaint listenable (see BubblesSurfaceRepaint).
   BubblesSurfaceRepaint? _repaint;
@@ -702,30 +692,8 @@ class _BubblesSheetSurfaceState extends State<_BubblesSheetSurface> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _syncFlush();
-  }
-
-  @override
-  void didUpdateWidget(_BubblesSheetSurface oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.controller != oldWidget.controller) {
-      _syncFlush(force: true);
-    }
-  }
-
-  void _syncFlush({bool force = false}) {
-    final shared = BubblesFlushScope.maybeOf(context, widget.controller);
-    if (!force && _repaint != null && identical(shared, _sharedFlush)) return;
-    _sharedFlush = shared;
-    _repaint?.dispose();
-    _flushAnim = shared != null
-        ? Animation.fromValueListenable(shared)
-        : SheetOffsetDrivenAnimation(
-            controller: widget.controller,
-            initialValue: 0,
-            startOffset: const BubblesFlushOffset(kBubblesFlushBegin),
-            endOffset: const BubblesFlushOffset(kBubblesFlushEnd),
-          );
+    if (_repaint != null) return;
+    _flushAnim = Animation.fromValueListenable(BubblesFlushScope.maybeOf(context, widget.controller)!);
     _repaint = BubblesSurfaceRepaint([_flushAnim, widget.controller]);
   }
 
