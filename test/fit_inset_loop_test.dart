@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const screen = Size(400, 800);
 
+  tearDown(BubblesDeviceCornerRadius.resetForTesting);
+
   Future<void> open(WidgetTester tester, {required double wrapBelow, required ValueNotifier<double> height}) async {
     tester.view
       ..devicePixelRatio = 1.0
@@ -305,4 +307,74 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  for (final (label, wrapBelow, heights) in <(String, double, List<double>)>[
+    ('after a wrap loop pinned it', 394, [580, 580, 580]),
+    ('after a brief grow, shrink and grow', 0, [600, 500, 600]),
+  ]) {
+    testWidgets('content shrinking $label returns to the floating inset', (tester) async {
+      final height = ValueNotifier<double>(200);
+      addTearDown(height.dispose);
+      await open(tester, wrapBelow: wrapBelow, height: height);
+      for (final h in [...heights, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0]) {
+        height.value = h;
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const Key('body'))).width, moreOrLessEquals(screen.width - 32, epsilon: 0.01));
+    });
+  }
+
+  for (final navigationBar in <double>[48, 0]) {
+    testWidgets(
+      'on Android a wrapping fit sheet holds still in landscape with a ${navigationBar.toInt()}px navigation bar',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1.0
+          ..physicalSize = const Size(800, 400)
+          ..padding = FakeViewPadding(top: 52, bottom: navigationBar)
+          ..viewPadding = FakeViewPadding(top: 52, bottom: navigationBar);
+        addTearDown(tester.view.reset);
+
+        final restless = <String>[];
+        for (var body = 100.0; body <= 300; body += 20) {
+          for (var wrapBelow = 770.0; wrapBelow <= 800; wrapBelow += 5) {
+            for (final increment in [10.0, 40.0]) {
+              await tester.pumpWidget(
+                MaterialApp(
+                  home: Scaffold(
+                    body: Builder(
+                      builder: (context) => ElevatedButton(
+                        onPressed: () => showBubblesSheet<void>(
+                          context,
+                          title: 'Tall',
+                          builder: (_) => LayoutBuilder(
+                            builder: (_, c) => SizedBox(
+                              key: const Key('body'),
+                              width: double.infinity,
+                              height: c.maxWidth < wrapBelow ? body + increment : body,
+                            ),
+                          ),
+                        ),
+                        child: const Text('open'),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+              await tester.tap(find.text('open'));
+              for (var i = 0; i < 600; i++) {
+                await tester.pump(const Duration(milliseconds: 16));
+              }
+              final sizes = await sizesOver(tester, 12);
+              if (sizes.length > 1) restless.add('body=$body wrap=$wrapBelow +$increment: $sizes');
+              await tester.pumpWidget(const SizedBox());
+            }
+          }
+        }
+        expect(restless, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 }

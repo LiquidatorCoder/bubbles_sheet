@@ -773,6 +773,183 @@ void main() {
     expect(large.left, moreOrLessEquals(0, epsilon: 0.5));
     expect(large.bottomRadius, moreOrLessEquals(0, epsilon: 0.5));
   });
+
+  Future<void> pumpOpener(
+    WidgetTester tester,
+    void Function(BuildContext) show, {
+    Widget Function(Widget)? wrap,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: wrap == null ? null : (_, child) => wrap(child!),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(onPressed: () => show(context), child: const Text('open')),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+  }
+
+  Widget wrappingBody(double narrow, double wide) => LayoutBuilder(
+    builder: (_, c) => SizedBox(
+      key: const Key('body'),
+      width: double.infinity,
+      height: c.maxWidth < 385 ? narrow : wide,
+    ),
+  );
+
+  testWidgets('a wrapping placeholder replaced by short content returns to the floating inset', (tester) async {
+    sizeView(tester);
+    final loaded = ValueNotifier<bool>(false);
+    addTearDown(loaded.dispose);
+    await pumpOpener(
+      tester,
+      (context) => showBubblesSheet<void>(
+        context,
+        title: 'Loading',
+        builder: (_) => ValueListenableBuilder<bool>(
+          valueListenable: loaded,
+          builder: (_, done, _) => done ? const SizedBox(width: double.infinity, height: 150) : wrappingBody(550, 470),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    loaded.value = true;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+  });
+
+  testWidgets('content shrinking mid-drag on a wrapping sheet returns to the floating inset', (tester) async {
+    sizeView(tester);
+    final loaded = ValueNotifier<bool>(false);
+    addTearDown(loaded.dispose);
+    await pumpOpener(
+      tester,
+      (context) => showBubblesSheet<void>(
+        context,
+        title: 'Drag',
+        swipeDismissible: false,
+        detents: const [BubblesSheetDetent.medium, BubblesSheetDetent.fit, BubblesSheetDetent.large],
+        initialDetent: BubblesSheetDetent.fit,
+        builder: (_) => ValueListenableBuilder<bool>(
+          valueListenable: loaded,
+          builder: (_, done, _) =>
+              done ? const SizedBox(key: Key('body'), width: double.infinity, height: 150) : wrappingBody(550, 470),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    double bodyHeight() => tester.getSize(find.byKey(const Key('body'))).height;
+    expect(bodyHeight(), 470);
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text('Drag')));
+    // Down until the body rewraps, back up while it shrinks to 150, then down to
+    // below the height where a sheet starts to go flush.
+    for (var i = 0; i < 8; i++) {
+      await gesture.moveBy(const Offset(0, 8));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(bodyHeight(), 550);
+    for (var i = 0; i < 4; i++) {
+      await gesture.moveBy(const Offset(0, -10));
+      loaded.value = true;
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a wrapping medium-large sheet dragged again from medium moves its inset smoothly', (tester) async {
+    sizeView(tester);
+    await pumpOpener(
+      tester,
+      (context) => showBubblesSheet<void>(
+        context,
+        title: 'Medium',
+        swipeDismissible: false,
+        detents: const [BubblesSheetDetent.medium, BubblesSheetDetent.large],
+        builder: (_) => wrappingBody(546, 466),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    var gesture = await tester.startGesture(tester.getCenter(find.text('Medium')));
+    for (var i = 0; i < 28; i++) {
+      await gesture.moveBy(Offset(0, i < 18 ? -10 : 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    gesture = await tester.startGesture(tester.getCenter(find.text('Medium')));
+    var left = tester.getRect(find.byType(Sheet)).left;
+    var largest = 0.0;
+    for (var i = 0; i < 60; i++) {
+      await gesture.moveBy(const Offset(0, -5));
+      await tester.pump(const Duration(milliseconds: 16));
+      final next = tester.getRect(find.byType(Sheet)).left;
+      largest = math.max(largest, (next - left).abs());
+      left = next;
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(largest, lessThan(2));
+  });
+
+  for (final paged in [false, true]) {
+    testWidgets('changing the theme inset on an open ${paged ? 'paged' : 'modal'} sheet updates the inset', (
+      tester,
+    ) async {
+      sizeView(tester);
+      final themeInset = ValueNotifier<double>(inset);
+      addTearDown(themeInset.dispose);
+      void show(BuildContext context) {
+        const body = SizedBox(width: double.infinity, height: 500);
+        if (paged) {
+          unawaited(showBubblesPagedSheet<void>(context, builder: (_) => body));
+        } else {
+          unawaited(showBubblesSheet<void>(context, title: 'Theme', builder: (_) => body));
+        }
+      }
+
+      Widget themed(Widget child) => ValueListenableBuilder<double>(
+        valueListenable: themeInset,
+        builder: (context, value, _) => Theme(
+          data: Theme.of(context).copyWith(
+            extensions: [BubblesSheetThemeData(metrics: BubblesSheetMetrics(inset: value))],
+          ),
+          child: child,
+        ),
+      );
+      final surface = paged ? find.byType(BubblesPagedSheetSurface) : find.byType(Sheet);
+
+      await pumpOpener(tester, show, wrap: themed);
+      await tester.pumpAndSettle();
+      // The modal header adds 74 to the 500px body.
+      final content = paged ? 500.0 : 574.0;
+      double flushOn(double viewport) =>
+          ((content - viewport * kBubblesFlushBegin) / (viewport * (kBubblesFlushEnd - kBubblesFlushBegin))).clamp(
+            0,
+            1,
+          );
+      final before = flushOn(800 - inset);
+      themeInset.value = 48;
+      await tester.pumpAndSettle();
+      // One re-evaluation, on the viewport the new inset leaves at the old flush.
+      final after = flushOn(800 - 48 * (1 - before));
+      expect(tester.getRect(surface).left, moreOrLessEquals(48 * (1 - after), epsilon: 0.5));
+    });
+  }
 }
 
 class _CountingSheetController extends SheetController {

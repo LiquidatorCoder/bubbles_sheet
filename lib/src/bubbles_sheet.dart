@@ -45,7 +45,7 @@ class _LargeDetent extends BubblesSheetDetent {
   const _LargeDetent();
 }
 
-const SheetOffset _kMediumOffset = SheetOffset.proportionalToViewport(0.55);
+const SheetOffset _kMediumOffset = SheetOffset.proportionalToViewport(kBubblesMediumFraction);
 
 /// The fit detent, resolved from the sheet's live content height on every
 /// layout — `contentSize.height + contentBaseline`.
@@ -420,7 +420,7 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
 ///
 /// The [BubblesFlush] is created ONCE in `initState` — never
 /// inside the build closure. The viewport rebuilds whenever the keyboard inset
-/// changes, and the flush has to remember the content height across rebuilds.
+/// changes, and the flush has to remember past layouts across rebuilds.
 class _BubblesSheetViewport extends StatefulWidget {
   const _BubblesSheetViewport({required this.controller, required this.child});
 
@@ -433,10 +433,7 @@ class _BubblesSheetViewport extends StatefulWidget {
 
 class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
   late final BubblesFlush _flush;
-  Size? _outerSize;
-  double? _topPadding;
-  double? _keyboard;
-  double? _navigationBar;
+  Object? _environment;
 
   @override
   void initState() {
@@ -450,19 +447,10 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
     super.dispose();
   }
 
-  void _syncEnvironment(Size outerSize, double topPadding, double keyboard, double navigationBar) {
-    final resized = _outerSize != null && _outerSize != outerSize;
-    final insetsChanged =
-        (_topPadding != null && _topPadding != topPadding) ||
-        (_keyboard != null && _keyboard != keyboard) ||
-        (_navigationBar != null && _navigationBar != navigationBar);
-    _outerSize = outerSize;
-    _topPadding = topPadding;
-    _keyboard = keyboard;
-    _navigationBar = navigationBar;
-    if (resized || insetsChanged) {
-      _flush.scheduleSync(resetPin: resized);
-    }
+  /// The flush is otherwise only re-evaluated when the sheet's offset changes.
+  void _syncEnvironment(Object environment) {
+    if (_environment != null && _environment != environment) _flush.scheduleSync(resetPin: true);
+    _environment = environment;
   }
 
   @override
@@ -484,7 +472,14 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
       flush: _flush,
       child: LayoutBuilder(
         builder: (_, constraints) {
-          _syncEnvironment(constraints.biggest, view.top, keyboard, navigationBar);
+          _syncEnvironment((
+            constraints.biggest,
+            view.top,
+            keyboard,
+            navigationBar,
+            metrics.inset,
+            metrics.topInset,
+          ));
           return ValueListenableBuilder<double>(
             valueListenable: _flush,
             builder: (_, flush, _) {

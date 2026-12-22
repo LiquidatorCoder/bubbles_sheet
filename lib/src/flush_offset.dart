@@ -10,6 +10,7 @@ import 'package:smooth_sheets/smooth_sheets.dart';
 // device's screen radius so the curve continues smoothly into the bezel.
 const double kBubblesFlushBegin = 0.6;
 const double kBubblesFlushEnd = 0.9;
+const double kBubblesMediumFraction = 0.55;
 
 /// Flush threshold proportional to the viewport, shifted up by the viewport's
 /// bottom padding: the keyboard and, on Android, the navigation-bar lift. The
@@ -40,13 +41,12 @@ class BubblesFlushOffset implements SheetOffset {
 /// blindly therefore never settles when a line wraps at one width and not at
 /// the other: the sheet jumps between the two on every frame.
 ///
-/// To avoid both oscillation and stale pins, a drop in content height after a
-/// widening step is not assumed to be text reflow upfront: the viewport lets
-/// the flush narrow once, and only pins the flush at the taller (wrapped)
-/// height if narrowing actually makes the content grow back. Any genuine
-/// content shrink (same-frame update, `AnimatedSize`, paged transition,
-/// keyboard or navigation-bar clearance) therefore narrows cleanly without
-/// pinning, and any rotation or viewport resize resets the pin.
+/// Such a loop is only possible while the sheet tracks its content's height;
+/// anywhere else the finger or an animation drives the offset. While tracking,
+/// each layout is remembered as a (viewport width, content height) pair. A pair
+/// coming round again is a loop, and the flush is pinned at the widest width in
+/// it. The pin holds only while the content still reports the heights seen in
+/// that loop; any other height means the content itself changed.
 ///
 /// Internal: shared by the modal and paged sheets, not exported from the
 /// package barrel.
@@ -57,18 +57,24 @@ class BubblesFlush extends ValueNotifier<double> {
     _update();
   }
 
-  static const double _eps = 1e-4;
+  /// Logical pixels within which two measured heights are the same.
+  static const double _tolerance = 0.5;
+
+  /// The same for widths, much tighter: a wrap point may lie between two that
+  /// are a fraction of a pixel apart.
+  static const double _widthTolerance = 0.01;
+  static const int _historyLimit = 32;
 
   final SheetController _controller;
   double? _lastWidth;
-  late double _lastViewportHeight;
-  late double _lastBottomPadding;
-  late double _lastContentHeight;
   double _laidOutFlush = 0;
 
-  double? _pinnedFlush;
-  double? _pinnedHeight;
-  double? _probeNarrowWidth;
+  /// The layouts seen since the content last changed. While [_pin] is set, this
+  /// is exactly the loop it was found in.
+  final List<_FlushLayout> _history = [];
+  _FlushLayout? _pin;
+  double _seenHeight = 0;
+  bool _watching = false;
 
   bool _syncScheduled = false;
   bool _pendingReset = false;
@@ -95,9 +101,8 @@ class BubblesFlush extends ValueNotifier<double> {
   }
 
   void _clearPin() {
-    _pinnedFlush = null;
-    _pinnedHeight = null;
-    _probeNarrowWidth = null;
+    _pin = null;
+    _history.clear();
   }
 
   void _update() {
@@ -108,94 +113,94 @@ class BubblesFlush extends ValueNotifier<double> {
     final viewportWidth = metrics.viewportSize.width;
     if (viewportHeight <= 0 || viewportWidth <= 0) return;
 
+    if (viewportWidth != _lastWidth) _laidOutFlush = value;
+    _lastWidth = viewportWidth;
+
     final bottomPadding = metrics.viewportPadding.bottom;
     final contentHeight = metrics.contentSize.height;
-    final begin = viewportHeight * kBubblesFlushBegin;
-    final end = viewportHeight * kBubblesFlushEnd;
-    final rawAtContent = _progress(contentHeight, begin, end);
+    final surfaceHeight = metrics.offset - bottomPadding;
+    final tracking = (surfaceHeight - contentHeight).abs() <= _tolerance;
+    final layout = _FlushLayout(
+      width: viewportWidth,
+      // Adding the lift back cancels the navigation-bar clearance the content
+      // gains as the lift gives way, which is our own doing and not a change.
+      height: contentHeight + bottomPadding,
+      // Content as tall as the viewport allows follows the inset too.
+      clamped: contentHeight + metrics.viewportPadding.vertical >= viewportHeight - _tolerance,
+      surfaceHeight: contentHeight,
+      flush: _laidOutFlush,
+    );
 
-    final prevWidth = _lastWidth;
-    if (prevWidth == null) {
-      _laidOutFlush = value;
-      _clearPin();
-    } else {
-      final dw = viewportWidth - prevWidth;
-      final dhViewport = viewportHeight - _lastViewportHeight;
-      final db = bottomPadding - _lastBottomPadding;
-      final dh = contentHeight - _lastContentHeight;
-      final viewportMoved = dw.abs() > _eps || dhViewport.abs() > _eps;
-
-      // Our own uniform inset changes viewport width by 2 * deltaInset and
-      // height by 1 * deltaInset in the same sign as `value - _laidOutFlush`.
-      // Any other viewport size change is a rotation or window resize.
-      final outerResized =
-          viewportMoved &&
-          ((dw - 2 * dhViewport).abs() > 0.5 ||
-              (value - _laidOutFlush).abs() <= 1e-9 ||
-              (value > _laidOutFlush && dw < -_eps) ||
-              (value < _laidOutFlush && dw > _eps));
-      if (viewportMoved) _laidOutFlush = value;
-
-      if (outerResized) {
-        _clearPin();
-      } else if (dh.abs() > _eps) {
-        if (dw > _eps && dh < -_eps && db <= _eps) {
-          // Possible text unwrap: hold an already-proven pin at its unwrapped
-          // height, otherwise let flush narrow once to verify it rewraps.
-          if (_pinnedFlush != null && (_pinnedHeight == null || (contentHeight - _pinnedHeight!).abs() <= _eps)) {
-            _pinnedHeight = contentHeight;
-          } else {
-            _pinnedFlush = null;
-            _pinnedHeight = null;
-            _probeNarrowWidth = prevWidth;
-          }
-        } else if (dw < -_eps && dh > _eps && db >= -_eps) {
-          // Narrowing made content grow back: confirmed wrap loop.
-          if (_probeNarrowWidth != null) {
-            _pinnedFlush = rawAtContent;
-            _pinnedHeight = null;
-            _probeNarrowWidth = null;
-          } else if (_pinnedFlush != null) {
-            _pinnedFlush = math.max(_pinnedFlush!, rawAtContent);
-            _pinnedHeight = null;
-          }
-        } else if (dw > _eps && dh > _eps && _pinnedFlush != null) {
-          // Android navigation-bar clearance grows as flush rises; raise the
-          // active pin monotonically instead of dropping it.
-          _pinnedFlush = math.max(_pinnedFlush!, rawAtContent);
-          _pinnedHeight = contentHeight;
-          _probeNarrowWidth = null;
-        } else {
-          _clearPin();
-        }
-      } else if (dw < -_eps && _probeNarrowWidth != null && viewportWidth <= _probeNarrowWidth! + _eps) {
-        _probeNarrowWidth = null;
+    final pin = _pin;
+    if (pin != null) {
+      final unchanged = _sameWidth(layout.width, pin.width) ? layout.sameHeight(pin) : _history.any(layout.sameHeight);
+      if (!unchanged) _clearPin();
+    }
+    if (_pin == null) {
+      if (tracking) {
+        _remember(layout);
+      } else {
+        _history.clear();
       }
     }
 
-    _lastWidth = viewportWidth;
-    _lastViewportHeight = viewportHeight;
-    _lastBottomPadding = bottomPadding;
-    _lastContentHeight = contentHeight;
+    value = _resolve(surfaceHeight, viewportHeight, tracking);
+    // The offset is reported before layout while a finger holds it, so content
+    // that changes in that frame goes unannounced: look again afterwards.
+    _seenHeight = layout.height;
+    if (_pin != null) _watchContent();
+  }
 
-    final surfaceHeight = metrics.offset - bottomPadding;
-    final pinned = _pinnedFlush != null ? math.max(_pinnedFlush!, rawAtContent) : rawAtContent;
-    final double next;
-    if (_pinnedFlush == null || pinned <= rawAtContent) {
-      next = _progress(surfaceHeight, begin, end);
-    } else {
-      final pin = pinned >= 1 ? math.min(contentHeight, end) : contentHeight;
-      next = surfaceHeight > pin
-          ? lerpDouble(pinned, 1, _progress(surfaceHeight, pin, end))!
-          : (pinned + (surfaceHeight - pin) / (end - begin)).clamp(0.0, 1.0);
-    }
+  void _watchContent() {
+    if (_watching) return;
+    _watching = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _watching = false;
+      if (_disposed || _pin == null) return;
+      final metrics = _controller.metrics;
+      if (metrics == null) return;
+      if (_sameHeight(metrics.contentSize.height + metrics.viewportPadding.bottom, _seenHeight)) {
+        _watchContent();
+      } else {
+        _update();
+      }
+    });
+  }
 
-    if (next == value) {
-      _probeNarrowWidth = null;
+  void _remember(_FlushLayout layout) {
+    final seen = _history.indexWhere((other) => _sameWidth(other.width, layout.width));
+    if (seen >= 0 && _history[seen].sameHeight(layout)) {
+      // Staying on the latest layout is rest; returning to an older one is a loop.
+      if (seen == _history.length - 1) return;
+      _history.removeRange(0, seen);
+      _pin = _history.reduce((a, b) => b.flush > a.flush ? b : a);
       return;
     }
-    value = next;
+    // A new height at a width already seen means the content itself changed.
+    if (seen >= 0) _history.clear();
+    _history.add(layout);
+    if (_history.length > _historyLimit) _history.removeAt(0);
   }
+
+  double _resolve(double surfaceHeight, double viewportHeight, bool tracking) {
+    final begin = viewportHeight * kBubblesFlushBegin;
+    final end = viewportHeight * kBubblesFlushEnd;
+    final pin = _pin;
+    if (pin == null) return _progress(surfaceHeight, begin, end);
+    if (tracking) return pin.flush;
+    // Dragged off the pinned height: carry on from the pinned flush, so it
+    // neither jumps nor depends on how the content rewraps on the way.
+    final from = pin.flush >= 1 ? math.min(pin.surfaceHeight, end) : pin.surfaceHeight;
+    if (surfaceHeight > from) return lerpDouble(pin.flush, 1, _progress(surfaceHeight, from, end))!;
+    // Downwards it falls at the usual rate, but is floating again no lower than
+    // the medium detent.
+    final floating = math.max(from - pin.flush * (end - begin), viewportHeight * kBubblesMediumFraction);
+    return pin.flush * _progress(surfaceHeight, floating, from);
+  }
+
+  static bool _sameWidth(double a, double b) => (a - b).abs() <= _widthTolerance;
+
+  static bool _sameHeight(double a, double b) => (a - b).abs() <= _tolerance;
 
   static double _progress(double height, double from, double to) =>
       to > from ? ((height - from) / (to - from)).clamp(0.0, 1.0) : 1;
@@ -206,6 +211,25 @@ class BubblesFlush extends ValueNotifier<double> {
     _controller.removeListener(_update);
     super.dispose();
   }
+}
+
+/// One layout of the sheet's content, as [BubblesFlush] observed it.
+class _FlushLayout {
+  const _FlushLayout({
+    required this.width,
+    required this.height,
+    required this.clamped,
+    required this.surfaceHeight,
+    required this.flush,
+  });
+
+  final double width;
+  final double height;
+  final bool clamped;
+  final double surfaceHeight;
+  final double flush;
+
+  bool sameHeight(_FlushLayout other) => (clamped && other.clamped) || BubblesFlush._sameHeight(height, other.height);
 }
 
 /// Shares a viewport's [BubblesFlush] with the sheet surface inside it so the

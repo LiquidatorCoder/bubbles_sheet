@@ -253,9 +253,9 @@ class BubblesPagedSheetCircleButton extends StatelessWidget {
 /// the software keyboard and, on Android, the navigation bar (that part of the
 /// lift gives way as the sheet goes flush). Drop into `ModalSheetRoute.viewportBuilder`.
 ///
-/// The [BubblesFlush] is created ONCE in `initState` — never in
+/// The flush state is created ONCE in `initState` — never in
 /// the build closure. The viewport rebuilds on every keyboard-inset change, and
-/// the flush has to remember the content height across rebuilds.
+/// the flush has to remember past layouts across rebuilds.
 ///
 /// The [SheetController] you pass must outlive this viewport's subtree: dispose
 /// it from your route's `dispose` (after the sheet has unmounted), not when the
@@ -272,10 +272,7 @@ class BubblesPagedSheetViewport extends StatefulWidget {
 
 class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
   late BubblesFlush _flush;
-  Size? _outerSize;
-  double? _topPadding;
-  double? _keyboard;
-  double? _navigationBar;
+  Object? _environment;
 
   @override
   void initState() {
@@ -298,19 +295,10 @@ class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
     super.dispose();
   }
 
-  void _syncEnvironment(Size outerSize, double topPadding, double keyboard, double navigationBar) {
-    final resized = _outerSize != null && _outerSize != outerSize;
-    final insetsChanged =
-        (_topPadding != null && _topPadding != topPadding) ||
-        (_keyboard != null && _keyboard != keyboard) ||
-        (_navigationBar != null && _navigationBar != navigationBar);
-    _outerSize = outerSize;
-    _topPadding = topPadding;
-    _keyboard = keyboard;
-    _navigationBar = navigationBar;
-    if (resized || insetsChanged) {
-      _flush.scheduleSync(resetPin: resized);
-    }
+  /// The flush is otherwise only re-evaluated when the sheet's offset changes.
+  void _syncEnvironment(Object environment) {
+    if (_environment != null && _environment != environment) _flush.scheduleSync(resetPin: true);
+    _environment = environment;
   }
 
   @override
@@ -324,7 +312,14 @@ class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
       flush: _flush,
       child: LayoutBuilder(
         builder: (_, constraints) {
-          _syncEnvironment(constraints.biggest, view.top, keyboard, navigationBar);
+          _syncEnvironment((
+            constraints.biggest,
+            view.top,
+            keyboard,
+            navigationBar,
+            metrics.inset,
+            metrics.topInset,
+          ));
           return ValueListenableBuilder<double>(
             valueListenable: _flush,
             builder: (_, flush, _) {
