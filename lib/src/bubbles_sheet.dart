@@ -433,7 +433,8 @@ class _BubblesSheetViewport extends StatefulWidget {
 
 class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
   late final BubblesFlush _flush;
-  Object? _environment;
+  Object? _geometry;
+  Object? _insets;
 
   @override
   void initState() {
@@ -448,9 +449,13 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
   }
 
   /// The flush is otherwise only re-evaluated when the sheet's offset changes.
-  void _syncEnvironment(Object environment) {
-    if (_environment != null && _environment != environment) _flush.scheduleSync(resetPin: true);
-    _environment = environment;
+  /// A new [geometry] also drops the pin; [insets] move on their own, as when
+  /// the keyboard slides.
+  void _syncEnvironment(Object geometry, Object insets) {
+    final resized = _geometry != null && _geometry != geometry;
+    if (resized || (_insets != null && _insets != insets)) _flush.scheduleSync(resetPin: resized);
+    _geometry = geometry;
+    _insets = insets;
   }
 
   @override
@@ -465,6 +470,7 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
     // the edge-flush.
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final navigationBar = bubblesNavigationBarInset(context);
+    _flush.navigationBar = navigationBar;
     // Float at the configured inset everywhere; lerp to flush as the sheet
     // approaches the large detent so it kisses the device edges.
     return BubblesFlushScope(
@@ -472,17 +478,14 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
       flush: _flush,
       child: LayoutBuilder(
         builder: (_, constraints) {
-          _syncEnvironment((
-            constraints.biggest,
-            view.top,
-            keyboard,
-            navigationBar,
-            metrics.inset,
-            metrics.topInset,
-          ));
+          _syncEnvironment(
+            (constraints.biggest, metrics.inset, metrics.topInset),
+            (view.top, keyboard, navigationBar),
+          );
           return ValueListenableBuilder<double>(
             valueListenable: _flush,
             builder: (_, flush, _) {
+              _flush.didApply(flush);
               final inset = lerpDouble(metrics.inset, 0, flush)!;
               return Padding(
                 padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),

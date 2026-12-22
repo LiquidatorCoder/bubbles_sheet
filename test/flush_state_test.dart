@@ -950,6 +950,205 @@ void main() {
       expect(tester.getRect(surface).left, moreOrLessEquals(48 * (1 - after), epsilon: 0.5));
     });
   }
+
+  Future<void> frames(WidgetTester tester, int count) async {
+    for (var i = 0; i < count; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
+
+  /// A fit body whose height steps up as it narrows below each width.
+  Widget steps(List<(double, double)> below, double widest) => LayoutBuilder(
+    builder: (_, c) => SizedBox(
+      key: const Key('body'),
+      width: double.infinity,
+      height: below.where((s) => c.maxWidth < s.$1).firstOrNull?.$2 ?? widest,
+    ),
+  );
+
+  for (final (paged, pattern) in [
+    (false, [false, true, false]),
+    (true, [true, false, true, false]),
+  ]) {
+    for (final period in [0, 1, 2, 3, 4, 10, 30]) {
+      final pace = period == 0 ? 'settling between' : 'every $period frames';
+      testWidgets('a non-wrapping ${paged ? 'paged' : 'modal'} sheet toggled $pace ends floating', (tester) async {
+        sizeView(tester);
+        final expanded = ValueNotifier<bool>(!pattern.first);
+        addTearDown(expanded.dispose);
+        final body = ValueListenableBuilder<bool>(
+          valueListenable: expanded,
+          builder: (_, open, _) => SizedBox(width: double.infinity, height: open ? (period == 0 ? 700 : 600) : 200),
+        );
+        await pumpOpener(
+          tester,
+          (context) => unawaited(
+            paged
+                ? showBubblesPagedSheet<void>(context, builder: (_) => body)
+                : showBubblesSheet<void>(context, title: 'Toggle', builder: (_) => body),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final toggles = period == 0 ? pattern : [for (var i = 0; i < 12; i++) i.isEven, false];
+        for (final open in toggles) {
+          expanded.value = open;
+          period == 0 ? await tester.pumpAndSettle() : await frames(tester, period);
+        }
+        await tester.pumpAndSettle();
+        final surface = paged ? find.byType(BubblesPagedSheetSurface) : find.byType(Sheet);
+        expect(tester.getRect(surface).left, moreOrLessEquals(inset, epsilon: 0.5));
+      });
+    }
+  }
+
+  testWidgets('a pinned wrapping sheet does not alternate while the keyboard slides', (tester) async {
+    sizeView(tester);
+    await pumpOpener(
+      tester,
+      (context) => showBubblesSheet<void>(context, title: 'Keyboard', builder: (_) => wrappingBody(550, 470)),
+    );
+    await tester.pumpAndSettle();
+    for (final slide in [
+      [for (var kb = 20.0; kb <= 300; kb += 20) kb],
+      [for (var kb = 280.0; kb >= 0; kb -= 20) kb],
+    ]) {
+      final widths = <double>[tester.getSize(find.byKey(const Key('body'))).width];
+      for (final kb in slide) {
+        tester.view.viewInsets = FakeViewPadding(bottom: kb);
+        await frames(tester, 1);
+        widths.add(tester.getSize(find.byKey(const Key('body'))).width);
+      }
+      await frames(tester, 10);
+      widths.add(tester.getSize(find.byKey(const Key('body'))).width);
+      var reversals = 0;
+      var heading = 0.0;
+      for (var i = 1; i < widths.length; i++) {
+        final step = widths[i] - widths[i - 1];
+        if (step.abs() < 0.5) continue;
+        if (heading != 0 && step.sign != heading) reversals++;
+        heading = step.sign;
+      }
+      expect(reversals, lessThanOrEqualTo(1), reason: '$widths');
+    }
+    tester.view.resetViewInsets();
+  });
+
+  testWidgets('a wrap point a hair under the full width still settles', (tester) async {
+    sizeView(tester);
+    await pumpOpener(
+      tester,
+      (context) => showBubblesSheet<void>(context, title: 'Hair', builder: (_) => steps([(400, 665.98)], 645.98)),
+    );
+    await frames(tester, 90);
+    final sizes = <Size>{};
+    for (var i = 0; i < 10; i++) {
+      await frames(tester, 1);
+      sizes.add(tester.getSize(find.byKey(const Key('body'))));
+    }
+    expect(sizes, hasLength(1));
+  });
+
+  /// Drags the sheet and returns its left edge on every frame, starting at rest.
+  Future<List<double>> dragged(WidgetTester tester, Finder surface, Offset at, double step, int count) async {
+    final gesture = await tester.startGesture(at);
+    final lefts = [tester.getRect(surface).left];
+    for (var i = 0; i < count; i++) {
+      await gesture.moveBy(Offset(0, step));
+      await frames(tester, 1);
+      lefts.add(tester.getRect(surface).left);
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    return lefts;
+  }
+
+  double largestJump(List<double> lefts) =>
+      [for (var i = 1; i < lefts.length; i++) (lefts[i] - lefts[i - 1]).abs()].reduce(math.max);
+
+  const medium = BubblesSheetDetent.medium;
+  const fit = BubblesSheetDetent.fit;
+  const large = BubblesSheetDetent.large;
+
+  for (final (label, size, detents, body, reaches) in [
+    ('shorter than medium', screen, [medium, fit, large], [(385.0, 550.0), (0.0, 350.0)], inset),
+    ('shorter than medium in landscape', const Size(800, 400), [fit, large], [(785.0, 240.0), (0.0, 140.0)], 7.0),
+    ('just above medium', screen, [medium, fit, large], [(385.0, 550.0), (0.0, 365.0)], inset),
+  ]) {
+    testWidgets('dragging down a pinned fit sheet $label moves the inset smoothly toward floating', (tester) async {
+      sizeView(tester, size: size);
+      await pumpOpener(
+        tester,
+        (context) => showBubblesSheet<void>(
+          context,
+          title: 'Down',
+          swipeDismissible: false,
+          detents: detents,
+          initialDetent: fit,
+          builder: (_) => steps([body.first], body.last.$2),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final lefts = await dragged(tester, find.byType(Sheet), tester.getCenter(find.text('Down')), 3, 120);
+      expect(largestJump(lefts), lessThan(2), reason: '$lefts');
+      // In landscape fit is the lowest detent and rises with the rewrapped body,
+      // so the rubber band leaves the sheet too little travel to float fully.
+      expect(lefts.reduce(math.max), greaterThan(reaches - 0.5));
+    });
+  }
+
+  for (final (label, detents, below, widest, step) in [
+    ('down through three heights', [medium, fit, large], [(375.0, 590.0), (385.0, 550.0)], 470.0, 3.0),
+    ('down fast through three heights', [medium, fit, large], [(375.0, 600.0), (387.0, 550.0)], 470.0, 5.0),
+    ('up through three heights', [fit, large], [(385.0, 550.0), (394.0, 480.0)], 440.0, -10.0),
+  ]) {
+    testWidgets('dragging $label moves the inset smoothly and one way', (tester) async {
+      sizeView(tester);
+      await pumpOpener(
+        tester,
+        (context) => showBubblesSheet<void>(
+          context,
+          title: 'Three',
+          swipeDismissible: false,
+          detents: detents,
+          initialDetent: fit,
+          builder: (_) => steps(below, widest),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final count = step < 0 ? 30 : 60;
+      final lefts = await dragged(tester, find.byType(Sheet), tester.getCenter(find.text('Three')), step, count);
+      expect(largestJump(lefts), lessThan(step.abs() > 5 ? 4 : 2), reason: '$lefts');
+      for (var i = 1; i < lefts.length; i++) {
+        expect((lefts[i] - lefts[i - 1]) * step.sign, greaterThan(-0.2), reason: '$lefts');
+      }
+    });
+  }
+
+  testWidgets(
+    'on Android, dragging a wrapping paged sheet whose content ignores the navigation bar is smooth',
+    (tester) async {
+      sizeView(tester, size: const Size(412, 915), top: 52, bottom: 48);
+      final controller = SheetController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BubblesPagedSheetViewport(
+            controller: controller,
+            child: Sheet(
+              controller: controller,
+              snapGrid: const SheetSnapGrid(snaps: [SheetOffset(1), SheetOffset.proportionalToViewport(0.95)]),
+              child: steps([(385, 620)], 520),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final body = find.byKey(const Key('body'));
+      final lefts = await dragged(tester, body, tester.getCenter(body), -10, 40);
+      expect(largestJump(lefts), lessThan(4), reason: '$lefts');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }
 
 class _CountingSheetController extends SheetController {

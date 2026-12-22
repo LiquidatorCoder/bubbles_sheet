@@ -4,8 +4,9 @@
   follows the sheet's height and sets the content's width, so a line that
   wrapped at one width and not at the other made the sheet jump between two
   sizes on every frame for as long as it was open. The inset now stops
-  following the height once it finds such a loop. The bottom corners follow the
-  same value. Sheets whose text does not loop look as before.
+  following the height once it finds such a loop, and a drag away from that
+  height carries on from where it stopped. The bottom corners follow the same
+  value. Sheets whose text does not loop look as before.
 
 ## 0.8.1
 
