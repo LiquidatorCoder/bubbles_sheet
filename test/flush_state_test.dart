@@ -1149,6 +1149,248 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  Future<void> slideKeyboard(WidgetTester tester, double from, double to, {bool settle = true}) async {
+    for (var i = 1; i <= (to - from).abs() / 20; i++) {
+      tester.view.viewInsets = FakeViewPadding(bottom: from + (to - from).sign * 20 * i);
+      await frames(tester, 1);
+    }
+    tester.view.viewInsets = FakeViewPadding(bottom: to);
+    if (settle) await tester.pumpAndSettle();
+  }
+
+  for (final (label, platform, size, top, bar, up, dip, paged, scrollView) in [
+    ('modal list', TargetPlatform.iOS, screen, 0.0, 0.0, 300.0, 200.0, false, false),
+    ('paged list', TargetPlatform.iOS, screen, 0.0, 0.0, 300.0, 200.0, true, false),
+    ('iPhone list', TargetPlatform.iOS, const Size(390, 844), 0.0, 0.0, 336.0, 240.0, false, false),
+    ('Android list', TargetPlatform.android, const Size(412, 915), 52.0, 48.0, 300.0, 200.0, false, false),
+    ('scroll view', TargetPlatform.iOS, screen, 0.0, 0.0, 300.0, 200.0, false, true),
+  ]) {
+    testWidgets(
+      'a $label returns flush after the keyboard dips and closes',
+      (tester) async {
+        sizeView(tester, size: size, top: top, bottom: bar);
+        final body = scrollView
+            ? const SingleChildScrollView(child: SizedBox(width: double.infinity, height: 900))
+            : ListView.builder(itemCount: 40, itemBuilder: (_, i) => ListTile(title: Text('Row $i')));
+        await pumpOpener(
+          tester,
+          (context) => unawaited(
+            paged
+                ? showBubblesPagedSheet<void>(context, builder: (_) => Material(child: body))
+                : showBubblesSheet<void>(context, title: 'List', builder: (_) => body),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final surface = paged ? find.byType(BubblesPagedSheetSurface) : find.byType(Sheet);
+        expect(tester.getRect(surface).left, moreOrLessEquals(0, epsilon: 0.5));
+
+        await slideKeyboard(tester, 0, up);
+        await slideKeyboard(tester, up, dip, settle: false);
+        await slideKeyboard(tester, dip, up);
+        await slideKeyboard(tester, up, 0);
+        expect(tester.getRect(surface).left, moreOrLessEquals(0, epsilon: 0.5));
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+
+  Widget paragraph() => const Padding(
+    padding: EdgeInsets.all(16),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(height: 160),
+        Text(
+          'aaaaaaa bbbbbbb c\naaaaaaa bbbbbbb c\naaaaaaa bbbbbbb c\naaaaaaa bbbbbbb c\naaaaaaa bbbbbbb c\n'
+          'aaaaaaa bbbbbbb c\naaaaaaa bbbbbbb c\naaaaaaa bbbbbbb c\naaaaaaa bbbbbbb c\naaaaaaa bbbbbbb c',
+          style: TextStyle(fontSize: 20, height: 1),
+        ),
+      ],
+    ),
+  );
+
+  for (final (label, body, drag, fling) in <(String, Widget Function(), double, bool)>[
+    ('shorter than medium, dragged a little', () => wrappingBody(550, 350), 60, false),
+    ('shorter than medium, dragged far', () => wrappingBody(550, 350), 200, false),
+    ('just above medium, dragged a little', () => wrappingBody(550, 365), 60, false),
+    ('just above medium, dragged far', () => wrappingBody(550, 365), 200, false),
+    ('of real text, flung', paragraph, 200, true),
+  ]) {
+    testWidgets('a wrapping sheet $label down onto medium rests floating', (tester) async {
+      sizeView(tester);
+      await pumpOpener(
+        tester,
+        (context) => showBubblesSheet<void>(
+          context,
+          title: fling ? null : 'Medium',
+          swipeDismissible: false,
+          detents: const [BubblesSheetDetent.medium, BubblesSheetDetent.fit, BubblesSheetDetent.large],
+          initialDetent: BubblesSheetDetent.fit,
+          builder: (_) => body(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      var last = tester.getRect(find.byType(Sheet)).left;
+      var largest = 0.0;
+      Future<void> step() async {
+        await frames(tester, 1);
+        final left = tester.getRect(find.byType(Sheet)).left;
+        largest = math.max(largest, (left - last).abs());
+        last = left;
+      }
+
+      if (fling) {
+        await tester.fling(find.textContaining('aaaaaaa'), Offset(0, drag), 1000);
+      } else {
+        final gesture = await tester.startGesture(tester.getCenter(find.text('Medium')));
+        for (var i = 0; i < drag / 4; i++) {
+          await gesture.moveBy(const Offset(0, 4));
+          await step();
+        }
+        await frames(tester, 10);
+        await gesture.up();
+      }
+      for (var i = 0; i < 120; i++) {
+        await step();
+      }
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+      if (!fling) expect(largest, lessThan(2));
+    });
+  }
+
+  // Random event sequences from fixed seeds. At rest the inset must be the one
+  // the sheet's height calls for, except where wrapping content rests on a pin,
+  // and the sheet must have stopped moving.
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final wrapping in [false, true]) {
+      testWidgets(
+        'random ${wrapping ? 'wrapping' : 'non-wrapping'} sequences come to rest',
+        (tester) async {
+          final android = platform == TargetPlatform.android;
+          for (var seed = 0; seed < 20; seed++) {
+            final random = math.Random(seed);
+            T any<T>(List<T> options) => options[random.nextInt(options.length)];
+            await tester.pumpWidget(const SizedBox());
+            sizeView(
+              tester,
+              size: android ? const Size(412, 915) : screen,
+              top: android ? 52 : 0,
+              bottom: android ? 48 : 0,
+            );
+            tester.view.viewInsets = FakeViewPadding.zero;
+            const heights = [120.0, 300.0, 420.0, 480.0, 560.0, 900.0];
+            final height = ValueNotifier<double>(any(heights));
+            addTearDown(height.dispose);
+            final kind = random.nextInt(3);
+            final wrapAt = 1.0 + random.nextInt(30);
+            final wrapBy = 20.0 + random.nextInt(160);
+            Widget body(double value) => wrapping
+                ? LayoutBuilder(
+                    builder: (context, c) => SizedBox(
+                      width: double.infinity,
+                      height: value + (c.maxWidth < MediaQuery.sizeOf(context).width - wrapAt ? wrapBy : 0),
+                    ),
+                  )
+                : switch (kind) {
+                    0 => SizedBox(width: double.infinity, height: value),
+                    1 => ListView.builder(
+                      itemCount: value ~/ 40,
+                      itemBuilder: (_, i) => SizedBox(height: 56, child: Text('Row $i')),
+                    ),
+                    _ => SingleChildScrollView(
+                      child: SizedBox(width: double.infinity, height: value),
+                    ),
+                  };
+            Widget content() =>
+                ValueListenableBuilder<double>(valueListenable: height, builder: (_, value, _) => body(value));
+            final paged = random.nextInt(3) == 0;
+            final detents = any([
+              [BubblesSheetDetent.fit],
+              [BubblesSheetDetent.fit, BubblesSheetDetent.large],
+              [BubblesSheetDetent.medium, BubblesSheetDetent.fit, BubblesSheetDetent.large],
+            ]);
+            await pumpOpener(
+              tester,
+              (context) => unawaited(
+                paged
+                    ? showBubblesPagedSheet<void>(
+                        context,
+                        swipeDismissible: false,
+                        builder: (_) => Material(child: content()),
+                      )
+                    : showBubblesSheet<void>(
+                        context,
+                        title: 'Fuzz',
+                        swipeDismissible: false,
+                        detents: detents,
+                        builder: (_) => content(),
+                      ),
+              ),
+            );
+            final surface = find.byType(paged ? BubblesPagedSheetSurface : Sheet);
+            final log = <String>['seed $seed paged=$paged kind=$kind $detents'];
+
+            Future<void> settle() async {
+              await frames(tester, 1);
+              // Bounded: smooth_sheets can leave a paged ballistic ticking in place.
+              for (var i = 0; i < 150 && tester.binding.hasScheduledFrame; i++) {
+                await frames(tester, 1);
+              }
+            }
+
+            await settle();
+            for (var step = 0; step < 6; step++) {
+              switch (random.nextInt(4)) {
+                case 0:
+                  final to = any([0.0, 120.0, 200.0, 300.0]);
+                  log.add('keyboard $to');
+                  await slideKeyboard(tester, tester.view.viewInsets.bottom, to, settle: false);
+                case 1:
+                  height.value = any(heights);
+                  log.add('content ${height.value}');
+                case final event:
+                  final rect = tester.getRect(surface);
+                  final at = Offset(rect.center.dx, math.max(rect.top + 30, 5));
+                  final by = (random.nextInt(600) - 300).toDouble();
+                  log.add('${event == 2 ? 'drag' : 'fling'} $by');
+                  if (event == 2) {
+                    final gesture = await tester.startGesture(at);
+                    for (var i = 0; i < by.abs() ~/ 12; i++) {
+                      await gesture.moveBy(Offset(0, 12 * by.sign));
+                      await frames(tester, 1);
+                    }
+                    await gesture.up();
+                  } else {
+                    await tester.flingFrom(at, Offset(0, by == 0 ? 50 : by), 1500);
+                  }
+              }
+              await settle();
+
+              final rect = tester.getRect(surface);
+              await frames(tester, 4);
+              expect(tester.getRect(surface), rectMoreOrLessEquals(rect, epsilon: 0.1), reason: '$log');
+              final metrics = tester.widget<BubblesFlushScope>(find.byType(BubblesFlushScope)).controller.metrics!;
+              final surfaceHeight = metrics.offset - metrics.viewportPadding.bottom;
+              if (wrapping && (surfaceHeight - metrics.contentSize.height).abs() <= 0.5) continue;
+              final viewport = metrics.viewportSize.height;
+              final raw =
+                  ((surfaceHeight - viewport * kBubblesFlushBegin) /
+                          (viewport * (kBubblesFlushEnd - kBubblesFlushBegin)))
+                      .clamp(0.0, 1.0);
+              // Android's lift gives way with the flush, which follows the
+              // offset and so can trail the height it leaves by one evaluation.
+              expect(rect.left, moreOrLessEquals(inset * (1 - raw), epsilon: android ? 2 : 1), reason: '$log');
+            }
+            tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+            await settle();
+          }
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
+  }
 }
 
 class _CountingSheetController extends SheetController {

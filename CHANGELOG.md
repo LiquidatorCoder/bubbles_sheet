@@ -5,8 +5,9 @@
   wrapped at one width and not at the other made the sheet jump between two
   sizes on every frame for as long as it was open. The inset now stops
   following the height once it finds such a loop, and a drag away from that
-  height carries on from where it stopped. The bottom corners follow the same
-  value. Sheets whose text does not loop look as before.
+  height carries on from where it stopped; left to rest elsewhere, the sheet
+  eases back to the inset that height calls for. The bottom corners follow the
+  same value. Sheets whose text does not loop look as before.
 
 ## 0.8.1
 

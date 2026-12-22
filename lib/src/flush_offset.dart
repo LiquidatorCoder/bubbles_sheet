@@ -59,6 +59,14 @@ class BubblesFlush extends ValueNotifier<double> {
 
   static const int _historyLimit = 32;
 
+  /// The most the flush moves in a frame while easing off a pin it has let go:
+  /// a little over a pixel of the default inset.
+  static const double _easeStep = 1 / 12;
+
+  /// Flush changes no larger than this are rounding noise. Laying one out moves
+  /// the offset by as little, which can report it straight back, forever.
+  static const double _flushTolerance = 1e-9;
+
   /// The shortest distance below a pin over which the flush may fall to zero.
   static const double _minimumFall = 32;
 
@@ -73,6 +81,10 @@ class BubblesFlush extends ValueNotifier<double> {
   _FlushPin? _pin;
   double _seenHeight = 0;
   bool _watching = false;
+  double? _lastFrameOffset;
+  int _pointers = 0;
+  bool _easing = false;
+  Duration? _easedAt;
 
   bool _syncScheduled = false;
   bool _pendingReset = false;
@@ -108,13 +120,29 @@ class BubblesFlush extends ValueNotifier<double> {
       // Look only: as before, the flush itself follows the offset.
       final next = _update(follow: false);
       // At rest: whatever changes next is not a step of ours.
-      if (next == _laidOutFlush && _history.length > 1) _history.removeRange(0, _history.length - 1);
+      final atRest = next != null && (next - _laidOutFlush).abs() <= _flushTolerance;
+      if (atRest && _history.length > 1) _history.removeRange(0, _history.length - 1);
     });
   }
 
   void _clearPin() {
     _pin = null;
+    _easing = false;
     _history.clear();
+  }
+
+  /// The keyboard or a system bar moved. That is not a step of ours, so no loop
+  /// can run across it.
+  void insetsChanged() => _history.clear();
+
+  /// Told by the viewport: a finger on the sheet means it is not at rest.
+  void pointerDown() => _pointers++;
+
+  void pointerUp() {
+    _pointers = math.max(0, _pointers - 1);
+    // The release may start moving the sheet only from the next frame.
+    _lastFrameOffset = null;
+    if (_pin != null) WidgetsBinding.instance.scheduleFrame();
   }
 
   /// Takes in the current layout and returns the flush it calls for. Without
@@ -164,22 +192,37 @@ class BubblesFlush extends ValueNotifier<double> {
     pin = _pin;
 
     _seenHeight = layout.bare;
-    if (_pin?.loop != null) _watchContent();
-    final next = pin == null
+    if (_pin != null) _watchContent();
+    var next = pin == null
         ? raw
-        // Resting on the pinned flush. Content squeezed shorter than the pin by
-        // a keyboard is not resting: the room drives the offset then.
+        // Resting on the pinned flush.
         : formed || (tracking && _restsOn(pin, layout, surfaceHeight))
         ? pin.flush
         : _away(pin, surfaceHeight, viewportHeight);
-    if (follow || formed) value = next;
+    if (formed) _easing = false;
+    if (!follow && !formed) return next;
+    // Dragged all the way down to the plain floating flush: nothing is left to
+    // hold, and the way back up must not return to the pin.
+    if (pin != null && !tracking && next == 0 && raw == 0) _clearPin();
+    if (_easing) {
+      // One step a frame, however many times the frame reports.
+      final frame = WidgetsBinding.instance.currentSystemFrameTimeStamp;
+      next = frame == _easedAt ? value : next.clamp(value - _easeStep, value + _easeStep);
+      _easedAt = frame;
+      _easing = next != raw;
+      if (_easing) scheduleSync();
+    }
+    // The ends are kept exact: fully floating and fully flush.
+    if (next == 0 || next == 1 || (next - value).abs() > _flushTolerance) value = next;
     return next;
   }
 
   /// Whether [layout] is the pinned loop's own content at rest. Content squeezed
-  /// shorter than the pin by a keyboard is not: the room drives the offset then.
+  /// to another height by a keyboard is not: the room drives the offset then.
   static bool _restsOn(_FlushPin pin, _FlushLayout layout, double surfaceHeight) =>
-      pin.loop != null && layout.sameHeight(pin.loop!) && !(layout.clamped && surfaceHeight < pin.from);
+      pin.loop != null &&
+      layout.sameHeight(pin.loop!) &&
+      !(layout.clamped && (surfaceHeight - pin.from).abs() > _FlushLayout.tolerance);
 
   /// Extends the chain with [layout]; true if that closed a loop and pinned it.
   bool _remember(_FlushLayout layout) {
@@ -187,7 +230,10 @@ class BubblesFlush extends ValueNotifier<double> {
     if (seen >= 0) {
       // Staying on the latest layout is rest; returning to an older one is a loop.
       if (seen == _history.length - 1) return false;
-      final widest = _history.sublist(seen).reduce((a, b) => b.width > a.width ? b : a);
+      final loop = _history.sublist(seen);
+      // One height throughout is the flush converging, not text rewrapping.
+      if (loop.every(layout.sameHeight)) return false;
+      final widest = loop.reduce((a, b) => b.width > a.width ? b : a);
       _pin = _FlushPin(widest.flush, widest.height, widest);
       _history.clear();
       return true;
@@ -216,21 +262,35 @@ class BubblesFlush extends ValueNotifier<double> {
     return pin.flush * _progress(surfaceHeight, from - fall, from);
   }
 
+  /// Looks at the sheet after each frame for as long as it is pinned, for what
+  /// the controller does not report.
   void _watchContent() {
     if (_watching) return;
     _watching = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _watching = false;
-      if (_disposed || _pin?.loop == null) return;
+      if (_disposed || _pin == null) return;
       final metrics = _controller.metrics;
       if (metrics == null) return;
+      final still = metrics.offset == _lastFrameOffset;
+      _lastFrameOffset = metrics.offset;
       // The offset is reported before layout while a finger holds it, so
       // content that changes in that frame goes unannounced.
       final bare = metrics.contentSize.height - math.max(0, navigationBar - metrics.viewportPadding.bottom);
-      if ((bare - _seenHeight).abs() <= _FlushLayout.tolerance) {
-        _watchContent();
-      } else {
+      final offContent =
+          (metrics.offset - metrics.viewportPadding.bottom - metrics.contentSize.height).abs() > _FlushLayout.tolerance;
+      if (_pin!.loop != null && (bare - _seenHeight).abs() > _FlushLayout.tolerance) {
         _update();
+      } else if (offContent && _pointers == 0 && still) {
+        // At rest away from the pinned content, as at another detent: there the
+        // flush is the plain height-driven one.
+        _clearPin();
+        _easing = true;
+        _update();
+      } else {
+        // Waiting to see it come to rest takes another frame.
+        if (offContent && _pointers == 0) WidgetsBinding.instance.scheduleFrame();
+        _watchContent();
       }
     });
   }

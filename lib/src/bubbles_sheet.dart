@@ -453,7 +453,9 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
   /// the keyboard slides.
   void _syncEnvironment(Object geometry, Object insets) {
     final resized = _geometry != null && _geometry != geometry;
-    if (resized || (_insets != null && _insets != insets)) _flush.scheduleSync(resetPin: resized);
+    final moved = _insets != null && _insets != insets;
+    if (moved) _flush.insetsChanged();
+    if (resized || moved) _flush.scheduleSync(resetPin: resized);
     _geometry = geometry;
     _insets = insets;
   }
@@ -476,30 +478,35 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
     return BubblesFlushScope(
       controller: widget.controller,
       flush: _flush,
-      child: LayoutBuilder(
-        builder: (_, constraints) {
-          _syncEnvironment(
-            (constraints.biggest, metrics.inset, metrics.topInset),
-            (view.top, keyboard, navigationBar),
-          );
-          return ValueListenableBuilder<double>(
-            valueListenable: _flush,
-            builder: (_, flush, _) {
-              _flush.didApply(flush);
-              final inset = lerpDouble(metrics.inset, 0, flush)!;
-              return Padding(
-                padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
-                child: SheetViewport(
-                  padding: EdgeInsets.only(
-                    top: view.top + metrics.topInset,
-                    bottom: bubblesSheetBottomLift(keyboard: keyboard, navigationBar: navigationBar, flush: flush),
+      child: Listener(
+        onPointerDown: (_) => _flush.pointerDown(),
+        onPointerUp: (_) => _flush.pointerUp(),
+        onPointerCancel: (_) => _flush.pointerUp(),
+        child: LayoutBuilder(
+          builder: (_, constraints) {
+            _syncEnvironment(
+              (constraints.biggest, metrics.inset, metrics.topInset),
+              (view.top, keyboard, navigationBar),
+            );
+            return ValueListenableBuilder<double>(
+              valueListenable: _flush,
+              builder: (_, flush, _) {
+                _flush.didApply(flush);
+                final inset = lerpDouble(metrics.inset, 0, flush)!;
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
+                  child: SheetViewport(
+                    padding: EdgeInsets.only(
+                      top: view.top + metrics.topInset,
+                      bottom: bubblesSheetBottomLift(keyboard: keyboard, navigationBar: navigationBar, flush: flush),
+                    ),
+                    child: widget.child,
                   ),
-                  child: widget.child,
-                ),
-              );
-            },
-          );
-        },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
