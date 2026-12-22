@@ -118,4 +118,191 @@ void main() {
     await tester.pumpAndSettle();
     expect(width(), screen.width - 32);
   });
+
+  testWidgets('a tall paged sheet holds still wherever its text wraps', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1.0
+      ..physicalSize = screen;
+    addTearDown(tester.view.reset);
+
+    final restless = <String>[];
+    for (var body = 420.0; body <= 660; body += 40) {
+      for (var wrapBelow = 369.0; wrapBelow < 400; wrapBelow += 3) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showBubblesPagedSheet<void>(
+                    context,
+                    builder: (_) => Material(
+                      color: Colors.transparent,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const BubblesPagedSheetHeader(title: 'Tall', showClose: true),
+                          LayoutBuilder(
+                            builder: (_, constraints) => SizedBox(
+                              key: const Key('body'),
+                              width: double.infinity,
+                              height: constraints.maxWidth < wrapBelow ? body + 20 : body,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        final sizes = await sizesOver(tester, 10);
+        if (sizes.length > 1) restless.add('paged body $body, wraps below $wrapBelow: $sizes');
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
+    expect(restless, isEmpty);
+  });
+
+  testWidgets('a tall wrapping fit sheet settles across spring flings, keyboard open/close, and multi-line wraps', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1.0
+      ..physicalSize = screen;
+    addTearDown(tester.view.reset);
+
+    final restless = <String>[];
+    for (final wrapBelow in [371.0, 375.0, 381.0, 389.0, 395.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showBubblesSheet<void>(
+                  context,
+                  title: 'Tall',
+                  swipeDismissible: false,
+                  detents: const [BubblesSheetDetent.fit, BubblesSheetDetent.large],
+                  builder: (_) => LayoutBuilder(
+                    builder: (_, c) => SizedBox(
+                      key: const Key('body'),
+                      width: double.infinity,
+                      // Two wrap thresholds: tests multi-breakpoint reflow too.
+                      height: c.maxWidth < wrapBelow
+                          ? 540
+                          : c.maxWidth < wrapBelow + 6
+                          ? 520
+                          : 500,
+                    ),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      // Fast spring fling up to large and back down to fit.
+      await tester.fling(find.text('Tall'), const Offset(0, -300), 2000);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final atLarge = await sizesOver(tester, 8);
+      if (atLarge.length > 1) restless.add('large wrap=$wrapBelow: $atLarge');
+
+      await tester.fling(find.text('Tall'), const Offset(0, 300), 2000);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final backAtFit = await sizesOver(tester, 8);
+      if (backAtFit.length > 1) restless.add('fit wrap=$wrapBelow: $backAtFit');
+
+      // Keyboard animates open and closed across the wrapping sheet.
+      for (var kb = 60.0; kb <= 300; kb += 60) {
+        tester.view.viewInsets = FakeViewPadding(bottom: kb);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final kbOpen = await sizesOver(tester, 8);
+      if (kbOpen.length > 1) restless.add('kbOpen wrap=$wrapBelow: $kbOpen');
+
+      for (var kb = 240.0; kb >= 0; kb -= 60) {
+        tester.view.viewInsets = FakeViewPadding(bottom: kb);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final kbClosed = await sizesOver(tester, 8);
+      if (kbClosed.length > 1) restless.add('kbClosed wrap=$wrapBelow: $kbClosed');
+
+      tester.view.resetViewInsets();
+      await tester.pumpWidget(const SizedBox());
+    }
+    expect(restless, isEmpty);
+  });
+
+  testWidgets(
+    'on Android a tall wrapping fit sheet holds still over the navigation bar',
+    (tester) async {
+      const phone = Size(412, 915);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = phone
+        ..padding = const FakeViewPadding(top: 52, bottom: 48)
+        ..viewPadding = const FakeViewPadding(top: 52, bottom: 48);
+      addTearDown(tester.view.reset);
+
+      final restless = <String>[];
+      for (var body = 480.0; body <= 680; body += 50) {
+        for (var wrapBelow = 381.0; wrapBelow < 412; wrapBelow += 5) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => ElevatedButton(
+                    onPressed: () => showBubblesSheet<void>(
+                      context,
+                      title: 'Tall',
+                      builder: (_) => LayoutBuilder(
+                        builder: (_, c) => SizedBox(
+                          key: const Key('body'),
+                          width: double.infinity,
+                          height: c.maxWidth < wrapBelow ? body + 20 : body,
+                        ),
+                      ),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.tap(find.text('open'));
+          for (var i = 0; i < 60; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          final sizes = await sizesOver(tester, 10);
+          if (sizes.length > 1) restless.add('android body=$body wrap=$wrapBelow: $sizes');
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
+      expect(restless, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }

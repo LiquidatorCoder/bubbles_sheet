@@ -6,6 +6,7 @@ import 'package:bubbles_sheet/src/flush_offset.dart';
 import 'package:bubbles_sheet/src/sheet_physics.dart';
 import 'package:bubbles_sheet/src/sheet_route.dart';
 import 'package:bubbles_sheet/src/sheet_surface.dart';
+import 'package:flutter/foundation.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -270,7 +271,11 @@ class BubblesPagedSheetViewport extends StatefulWidget {
 }
 
 class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
-  late final BubblesFlush _flush;
+  late BubblesFlush _flush;
+  Size? _outerSize;
+  double? _topPadding;
+  double? _keyboard;
+  double? _navigationBar;
 
   @override
   void initState() {
@@ -279,9 +284,33 @@ class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
   }
 
   @override
+  void didUpdateWidget(BubblesPagedSheetViewport oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      _flush.dispose();
+      _flush = BubblesFlush(widget.controller)..scheduleSync();
+    }
+  }
+
+  @override
   void dispose() {
     _flush.dispose();
     super.dispose();
+  }
+
+  void _syncEnvironment(Size outerSize, double topPadding, double keyboard, double navigationBar) {
+    final resized = _outerSize != null && _outerSize != outerSize;
+    final insetsChanged =
+        (_topPadding != null && _topPadding != topPadding) ||
+        (_keyboard != null && _keyboard != keyboard) ||
+        (_navigationBar != null && _navigationBar != navigationBar);
+    _outerSize = outerSize;
+    _topPadding = topPadding;
+    _keyboard = keyboard;
+    _navigationBar = navigationBar;
+    if (resized || insetsChanged) {
+      _flush.scheduleSync(resetPin: resized);
+    }
   }
 
   @override
@@ -290,21 +319,30 @@ class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
     final view = MediaQuery.viewPaddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final navigationBar = bubblesNavigationBarInset(context);
-    return ValueListenableBuilder<double>(
-      valueListenable: _flush,
-      builder: (_, flush, _) {
-        final inset = lerpDouble(metrics.inset, 0, flush)!;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
-          child: SheetViewport(
-            padding: EdgeInsets.only(
-              top: view.top + metrics.topInset,
-              bottom: bubblesSheetBottomLift(keyboard: keyboard, navigationBar: navigationBar, flush: flush),
-            ),
-            child: widget.child,
-          ),
-        );
-      },
+    return BubblesFlushScope(
+      controller: widget.controller,
+      flush: _flush,
+      child: LayoutBuilder(
+        builder: (_, constraints) {
+          _syncEnvironment(constraints.biggest, view.top, keyboard, navigationBar);
+          return ValueListenableBuilder<double>(
+            valueListenable: _flush,
+            builder: (_, flush, _) {
+              final inset = lerpDouble(metrics.inset, 0, flush)!;
+              return Padding(
+                padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
+                child: SheetViewport(
+                  padding: EdgeInsets.only(
+                    top: view.top + metrics.topInset,
+                    bottom: bubblesSheetBottomLift(keyboard: keyboard, navigationBar: navigationBar, flush: flush),
+                  ),
+                  child: widget.child,
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
@@ -326,23 +364,16 @@ class BubblesPagedSheetSurface extends StatefulWidget {
 }
 
 class _BubblesPagedSheetSurfaceState extends State<BubblesPagedSheetSurface> {
-  // Built once in initState. SheetDecorationBuilder rebuilds this surface on
-  // every layout tick; a fresh SheetOffsetDrivenAnimation / Listenable.merge per
-  // build would make AnimatedBuilder resubscribe to the SheetController on every
-  // one of them. (See BubblesPagedSheetViewport.)
-  late final SheetOffsetDrivenAnimation _flushAnim;
-  late final BubblesSurfaceRepaint _repaint;
+  // Built once per controller/flush source. SheetDecorationBuilder rebuilds
+  // this surface on every layout tick; a fresh listenable per build would make
+  // the painter resubscribe to the SheetController on every one of them.
+  ValueListenable<double>? _sharedFlush;
+  late Animation<double> _flushAnim;
+  BubblesSurfaceRepaint? _repaint;
 
   @override
   void initState() {
     super.initState();
-    _flushAnim = SheetOffsetDrivenAnimation(
-      controller: widget.controller,
-      initialValue: 0,
-      startOffset: const BubblesFlushOffset(kBubblesFlushBegin),
-      endOffset: const BubblesFlushOffset(kBubblesFlushEnd),
-    );
-    _repaint = BubblesSurfaceRepaint([_flushAnim, widget.controller]);
     // BubblesDeviceCornerRadius resolves over a platform channel, so a sheet
     // opened before that lands would paint square corners and never revisit
     // them. The radius is an input to the geometry, so its arrival rebuilds
@@ -351,9 +382,39 @@ class _BubblesPagedSheetSurfaceState extends State<BubblesPagedSheetSurface> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncFlush();
+  }
+
+  @override
+  void didUpdateWidget(BubblesPagedSheetSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      _syncFlush(force: true);
+    }
+  }
+
+  void _syncFlush({bool force = false}) {
+    final shared = BubblesFlushScope.maybeOf(context, widget.controller);
+    if (!force && _repaint != null && identical(shared, _sharedFlush)) return;
+    _sharedFlush = shared;
+    _repaint?.dispose();
+    _flushAnim = shared != null
+        ? Animation.fromValueListenable(shared)
+        : SheetOffsetDrivenAnimation(
+            controller: widget.controller,
+            initialValue: 0,
+            startOffset: const BubblesFlushOffset(kBubblesFlushBegin),
+            endOffset: const BubblesFlushOffset(kBubblesFlushEnd),
+          );
+    _repaint = BubblesSurfaceRepaint([_flushAnim, widget.controller]);
+  }
+
+  @override
   void dispose() {
     BubblesDeviceCornerRadius.listenable.removeListener(_onDeviceRadius);
-    _repaint.dispose();
+    _repaint?.dispose();
     super.dispose();
   }
 
@@ -373,11 +434,11 @@ class _BubblesPagedSheetSurfaceState extends State<BubblesPagedSheetSurface> {
         // Only zero the radius once the sheet is actually flush with the
         // viewport top — not when a content-fit sheet sits at its single snap
         // (where offset == maxOffset trivially), and not when the keyboard
-        // merely lifts it (BubblesFlushOffset absorbs that inset, so the flush
-        // animation stays at 0).
+        // merely lifts it (BubblesFlush absorbs that inset, so the flush
+        // value stays at 0).
         squareWhenFlush: true,
       ),
-      repaint: _repaint,
+      repaint: _repaint!,
       color: palette.surface,
       shadows: palette.surfaceShadow,
       child: widget.child,
