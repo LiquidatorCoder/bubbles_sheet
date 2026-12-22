@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -28,6 +29,86 @@ class BubblesFlushOffset implements SheetOffset {
 
   @override
   double resolve(ViewportLayout metrics) => metrics.viewportSize.height * fraction + metrics.viewportPadding.bottom;
+}
+
+/// How flush the sheet's viewport is: 0 while it floats on its inset, 1 once it
+/// kisses the device edges.
+///
+/// It follows the sheet's height from [kBubblesFlushBegin] to
+/// [kBubblesFlushEnd], but the inset it drives sets the content's width, and
+/// the width can rewrap text and change the height again. Following the height
+/// blindly therefore never settles when a line wraps at one width and not at
+/// the other: the sheet jumps between the two on every frame.
+///
+/// So the flush at the content's own height is pinned. It moves when the
+/// content changes. When the content merely reflows to a width this value
+/// chose, the pin can rise (content that fills the screen grows as the
+/// navigation-bar lift gives way) but never fall back. Above and below that height the flush still runs to 1 and 0,
+/// always rising with the sheet's height and falling with the content's, so a
+/// reflow during a drag or a settle can only confirm the width that caused it.
+///
+/// Internal: shared by the modal and paged sheets, not exported from the
+/// package barrel.
+@internal
+class BubblesFlush extends ValueNotifier<double> {
+  BubblesFlush(this._controller) : super(0) {
+    _controller.addListener(_update);
+    _update();
+  }
+
+  final SheetController _controller;
+  double? _contentHeight;
+  double _atContentHeight = 0;
+
+  void _update() {
+    final metrics = _controller.metrics;
+    if (metrics == null) return;
+    final viewportHeight = metrics.viewportSize.height;
+    if (viewportHeight <= 0) return;
+    final begin = viewportHeight * kBubblesFlushBegin;
+    final end = viewportHeight * kBubblesFlushEnd;
+    final contentHeight = metrics.contentSize.height;
+    if (contentHeight != _contentHeight) {
+      _contentHeight = contentHeight;
+      _atContentHeight = _progress(contentHeight, begin, end);
+    }
+
+    final surfaceHeight = metrics.offset - metrics.viewportPadding.bottom;
+    final pinned = _atContentHeight;
+    final pin = switch (pinned) {
+      <= 0 => math.max(contentHeight, begin),
+      >= 1 => math.min(contentHeight, end),
+      _ => contentHeight,
+    };
+    final next = surfaceHeight > pin
+        ? lerpDouble(pinned, 1, _progress(surfaceHeight, pin, end))!
+        : pinned * _progress(surfaceHeight, begin, pin);
+    if (next == value) return;
+    value = next;
+    // Registered before the layout that applies the new width, so it runs ahead
+    // of the controller's own deferred notification about that layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _absorbReflow());
+  }
+
+  void _absorbReflow() {
+    final metrics = _controller.metrics;
+    if (metrics == null) return;
+    final viewportHeight = metrics.viewportSize.height;
+    final contentHeight = _contentHeight = metrics.contentSize.height;
+    _atContentHeight = math.max(
+      _atContentHeight,
+      _progress(contentHeight, viewportHeight * kBubblesFlushBegin, viewportHeight * kBubblesFlushEnd),
+    );
+  }
+
+  static double _progress(double height, double from, double to) =>
+      to > from ? ((height - from) / (to - from)).clamp(0.0, 1.0) : 1;
+
+  @override
+  void dispose() {
+    _controller.removeListener(_update);
+    super.dispose();
+  }
 }
 
 /// The Android navigation bar's height (0 elsewhere, where the sheet floats

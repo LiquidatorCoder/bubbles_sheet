@@ -252,12 +252,9 @@ class BubblesPagedSheetCircleButton extends StatelessWidget {
 /// the software keyboard and, on Android, the navigation bar (that part of the
 /// lift gives way as the sheet goes flush). Drop into `ModalSheetRoute.viewportBuilder`.
 ///
-/// The [SheetOffsetDrivenAnimation] is created ONCE in `initState` — never in
-/// the build closure. The viewport rebuilds on every keyboard-inset change;
-/// recreating the animation on those frames would make `AnimatedBuilder`'s
-/// `didUpdateWidget` unsubscribe from the old animation and subscribe to a new
-/// one on the [SheetController] every time, for no benefit. Caching it in State
-/// keeps one subscription for the sheet's life.
+/// The [BubblesFlush] is created ONCE in `initState` — never in
+/// the build closure. The viewport rebuilds on every keyboard-inset change, and
+/// the flush has to remember the content height across rebuilds.
 ///
 /// The [SheetController] you pass must outlive this viewport's subtree: dispose
 /// it from your route's `dispose` (after the sheet has unmounted), not when the
@@ -273,17 +270,18 @@ class BubblesPagedSheetViewport extends StatefulWidget {
 }
 
 class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
-  late final SheetOffsetDrivenAnimation _flushAnim;
+  late final BubblesFlush _flush;
 
   @override
   void initState() {
     super.initState();
-    _flushAnim = SheetOffsetDrivenAnimation(
-      controller: widget.controller,
-      initialValue: 0,
-      startOffset: const BubblesFlushOffset(kBubblesFlushBegin),
-      endOffset: const BubblesFlushOffset(kBubblesFlushEnd),
-    );
+    _flush = BubblesFlush(widget.controller);
+  }
+
+  @override
+  void dispose() {
+    _flush.dispose();
+    super.dispose();
   }
 
   @override
@@ -292,10 +290,9 @@ class _BubblesPagedSheetViewportState extends State<BubblesPagedSheetViewport> {
     final view = MediaQuery.viewPaddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final navigationBar = bubblesNavigationBarInset(context);
-    return AnimatedBuilder(
-      animation: _flushAnim,
-      builder: (_, _) {
-        final flush = _flushAnim.value;
+    return ValueListenableBuilder<double>(
+      valueListenable: _flush,
+      builder: (_, flush, _) {
         final inset = lerpDouble(metrics.inset, 0, flush)!;
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),

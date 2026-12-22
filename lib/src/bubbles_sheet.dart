@@ -418,12 +418,9 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
 /// software keyboard and, on Android, the navigation bar (that part of the lift
 /// gives way as the sheet goes flush).
 ///
-/// The [SheetOffsetDrivenAnimation] is created ONCE in `initState` — never
+/// The [BubblesFlush] is created ONCE in `initState` — never
 /// inside the build closure. The viewport rebuilds whenever the keyboard inset
-/// changes; rebuilding the animation on each of those frames would make
-/// `AnimatedBuilder.didUpdateWidget` unsubscribe from the old animation and
-/// subscribe to a new one on the [SheetController] every time, for no benefit.
-/// Caching it in State keeps one subscription for the sheet's life.
+/// changes, and the flush has to remember the content height across rebuilds.
 class _BubblesSheetViewport extends StatefulWidget {
   const _BubblesSheetViewport({required this.controller, required this.child});
 
@@ -435,17 +432,18 @@ class _BubblesSheetViewport extends StatefulWidget {
 }
 
 class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
-  late final SheetOffsetDrivenAnimation _flushAnim;
+  late final BubblesFlush _flush;
 
   @override
   void initState() {
     super.initState();
-    _flushAnim = SheetOffsetDrivenAnimation(
-      controller: widget.controller,
-      initialValue: 0,
-      startOffset: const BubblesFlushOffset(kBubblesFlushBegin),
-      endOffset: const BubblesFlushOffset(kBubblesFlushEnd),
-    );
+    _flush = BubblesFlush(widget.controller);
+  }
+
+  @override
+  void dispose() {
+    _flush.dispose();
+    super.dispose();
   }
 
   @override
@@ -462,10 +460,9 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
     final navigationBar = bubblesNavigationBarInset(context);
     // Float at the configured inset everywhere; lerp to flush as the sheet
     // approaches the large detent so it kisses the device edges.
-    return AnimatedBuilder(
-      animation: _flushAnim,
-      builder: (_, _) {
-        final flush = _flushAnim.value;
+    return ValueListenableBuilder<double>(
+      valueListenable: _flush,
+      builder: (_, flush, _) {
         final inset = lerpDouble(metrics.inset, 0, flush)!;
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
