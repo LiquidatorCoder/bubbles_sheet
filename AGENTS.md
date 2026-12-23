@@ -99,7 +99,7 @@ completion gate reads.
 | `swipe_dismiss_test.dart` | when a downward release below the lowest detent dismisses |
 | `chrome_overflow_test.dart` | long CTA titles, trailing actions and large text staying inside the chrome |
 | `drag_repaint_test.dart` | a drag not repainting the body |
-| `grabber_tap_test.dart` | a tap on the grabber stepping detents, and no rebuild per drag frame |
+| `grabber_tap_test.dart` | a tap on the grabber stepping detents, its screen-reader target, and no rebuild per drag frame |
 | `keyboard_parked_corners_test.dart` | rounded corners at large while the keyboard is up |
 | `keyboard_press_test.dart` | chrome buttons from a hardware keyboard, and press feedback |
 | `max_width_test.dart` | a capped sheet staying a centred floating card |

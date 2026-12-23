@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:smooth_sheets/smooth_sheets.dart';
 
 /// iOS-26-style modal sheet detent.
@@ -674,29 +675,61 @@ class _BubblesSheetChrome extends StatelessWidget {
           )
         : null;
 
+    final theme = BubblesSheetThemeData.of(context);
+    final header = _Header(
+      controller: controller,
+      detentOffsets: detentOffsets,
+      title: title,
+      trailingAction: trailingAction,
+      showDragHandle: showDragHandle,
+      showCloseButton: showCloseButton,
+      dark: dark,
+      theme: theme,
+    );
+    // Without a header row the grabber's node reaches over the body.
+    final bodyBelowGrabber = showDragHandle && !header.hasRow;
+
     return _NavigationBarClearance(
-      child: SheetContentScaffold(
-        backgroundColor: Colors.transparent,
-        // The whole sheet is already lifted above the keyboard by the viewport's
-        // bottom padding, so the bar rides up with the body. Left to react to
-        // viewInsets itself it would be hidden twice over, behind the keyboard.
-        bottomBarVisibility: const BottomBarVisibility.always(ignoreBottomInset: true),
-        topBar: _Header(
-          controller: controller,
-          detentOffsets: detentOffsets,
-          swipeDismissible: swipeDismissible,
-          title: title,
-          trailingAction: trailingAction,
-          showDragHandle: showDragHandle,
-          showCloseButton: showCloseButton,
-          dark: dark,
-          theme: BubblesSheetThemeData.of(context),
-        ),
-        bottomBar: bottomBar == null ? null : BubblesPinnedBar(controller: controller, child: bottomBar),
-        // The scaffold repaints as its bars track the offset; the body need not.
-        body: RepaintBoundary(
-          child: Material(type: MaterialType.transparency, child: body),
-        ),
+      child: Stack(
+        fit: StackFit.passthrough,
+        alignment: Alignment.topCenter,
+        // At large a very short content is shorter than the grabber's node.
+        clipBehavior: Clip.none,
+        children: [
+          // Behind the scaffold: a screen reader's touch goes to the topmost
+          // node, so the buttons and the body keep theirs. The title has no node
+          // to keep: it names the sheet's own, which is found all around.
+          if (showDragHandle)
+            Positioned(
+              top: 0,
+              child: _DragHandle.semantics(
+                size: theme.metrics.dragHandleSize,
+                labels: theme.labels,
+                controller: controller,
+                detentOffsets: detentOffsets,
+                onDismiss: swipeDismissible ? () => _closeSheet(context, theme) : null,
+              ),
+            ),
+          SheetContentScaffold(
+            backgroundColor: Colors.transparent,
+            // The whole sheet is already lifted above the keyboard by the viewport's
+            // bottom padding, so the bar rides up with the body. Left to react to
+            // viewInsets itself it would be hidden twice over, behind the keyboard.
+            bottomBarVisibility: const BottomBarVisibility.always(ignoreBottomInset: true),
+            topBar: header,
+            bottomBar: bottomBar == null ? null : BubblesPinnedBar(controller: controller, child: bottomBar),
+            // The scaffold repaints as its bars track the offset; the body need not.
+            body: RepaintBoundary(
+              // Always in the tree, so the body's state survives a header change.
+              child: Semantics(
+                container: bodyBelowGrabber,
+                explicitChildNodes: bodyBelowGrabber,
+                sortKey: bodyBelowGrabber ? _kAfterGrabber : null,
+                child: Material(type: MaterialType.transparency, child: body),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -800,11 +833,20 @@ class _PrimaryCtaSlot extends StatelessWidget {
   }
 }
 
+/// The grabber's node overlaps what is below it, where a screen reader would
+/// otherwise read from the leading edge, so the order is set.
+const _kGrabberFirst = OrdinalSortKey(0);
+const _kAfterGrabber = OrdinalSortKey(1);
+
+void _closeSheet(BuildContext context, BubblesSheetThemeData theme) {
+  theme.haptics.onDismiss?.call();
+  Navigator.of(context).maybePop();
+}
+
 class _Header extends StatelessWidget implements PreferredSizeWidget {
   const _Header({
     required this.controller,
     required this.detentOffsets,
-    required this.swipeDismissible,
     required this.title,
     required this.trailingAction,
     required this.showDragHandle,
@@ -815,7 +857,6 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
 
   final SheetController controller;
   final List<SheetOffset> detentOffsets;
-  final bool swipeDismissible;
   final String? title;
   final BubblesSheetAction? trailingAction;
   final bool showDragHandle;
@@ -823,14 +864,15 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
   final bool dark;
   final BubblesSheetThemeData theme;
 
+  bool get hasRow => title != null || showCloseButton || trailingAction != null;
+
   @override
   Size get preferredSize {
     final metrics = theme.metrics;
-    final hasHeaderRow = title != null || showCloseButton || trailingAction != null;
-    if (!showDragHandle && !hasHeaderRow) return const Size.fromHeight(16);
+    if (!showDragHandle && !hasRow) return const Size.fromHeight(16);
     // The handle strip is drawn (or reserved) whenever any chrome shows, so the
     // full formula applies unless the row itself is absent.
-    return Size.fromHeight(hasHeaderRow ? metrics.headerHeight : metrics.dragHandleSize.height + 10);
+    return Size.fromHeight(hasRow ? metrics.headerHeight : metrics.dragHandleSize.height + 10);
   }
 
   @override
@@ -839,8 +881,7 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
     final palette = theme.paletteFor(dark: dark);
     final hasTitle = title != null;
     final action = trailingAction;
-    final hasHeaderRow = hasTitle || showCloseButton || action != null;
-    final showAnything = showDragHandle || hasHeaderRow;
+    final showAnything = showDragHandle || hasRow;
     if (!showAnything) return const SizedBox(height: 16);
     final slotWidth = metrics.headerSlotWidth;
 
@@ -855,17 +896,15 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
             _DragHandle(
               size: metrics.dragHandleSize,
               color: palette.dragHandle,
-              labels: theme.labels,
               controller: controller,
               detentOffsets: detentOffsets,
-              onDismiss: swipeDismissible ? () => _onClose(context) : null,
             )
           else
             Padding(
               padding: const EdgeInsets.only(top: 6, bottom: 4),
               child: SizedBox.fromSize(size: metrics.dragHandleSize),
             ),
-          if (hasHeaderRow)
+          if (hasRow)
             Padding(
               padding: metrics.headerPadding,
               child: SizedBox(
@@ -879,13 +918,17 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
                     leading: SizedBox(
                       width: slotWidth,
                       child: showCloseButton
-                          ? theme.closeBuilder(
-                              context,
-                              BubblesSheetClose(
-                                icon: theme.closeIcon,
-                                onPressed: () => _onClose(context),
-                                palette: palette,
-                                size: metrics.closeButtonSize,
+                          ? Semantics(
+                              container: true,
+                              sortKey: _kAfterGrabber,
+                              child: theme.closeBuilder(
+                                context,
+                                BubblesSheetClose(
+                                  icon: theme.closeIcon,
+                                  onPressed: () => _closeSheet(context, theme),
+                                  palette: palette,
+                                  size: metrics.closeButtonSize,
+                                ),
                               ),
                             )
                           : null,
@@ -909,27 +952,31 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
                       constraints: BoxConstraints(minWidth: slotWidth, maxWidth: math.max(slotWidth, row.maxWidth / 3)),
                       child: action == null
                           ? const SizedBox.shrink()
-                          : action.icon != null
-                          ? SizedBox(
-                              width: slotWidth,
-                              height: metrics.headerRowHeight,
-                              child: theme.actionIconBuilder(
-                                context,
-                                BubblesSheetActionIcon(
-                                  icon: action.icon!,
-                                  label: action.label,
-                                  onPressed: action.enabled ? action.onTap : null,
-                                  palette: palette,
-                                  size: metrics.closeButtonSize,
-                                ),
-                              ),
-                            )
-                          : _TrailingAction(
-                              action: action,
-                              palette: palette,
-                              style: theme.actionStyle,
-                              textScaler: textScaler,
-                              height: metrics.headerRowHeight,
+                          : Semantics(
+                              container: true,
+                              sortKey: _kAfterGrabber,
+                              child: action.icon != null
+                                  ? SizedBox(
+                                      width: slotWidth,
+                                      height: metrics.headerRowHeight,
+                                      child: theme.actionIconBuilder(
+                                        context,
+                                        BubblesSheetActionIcon(
+                                          icon: action.icon!,
+                                          label: action.label,
+                                          onPressed: action.enabled ? action.onTap : null,
+                                          palette: palette,
+                                          size: metrics.closeButtonSize,
+                                        ),
+                                      ),
+                                    )
+                                  : _TrailingAction(
+                                      action: action,
+                                      palette: palette,
+                                      style: theme.actionStyle,
+                                      textScaler: textScaler,
+                                      height: metrics.headerRowHeight,
+                                    ),
                             ),
                     ),
                   ),
@@ -939,11 +986,6 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
         ],
       ),
     );
-  }
-
-  void _onClose(BuildContext context) {
-    theme.haptics.onDismiss?.call();
-    Navigator.of(context).maybePop();
   }
 }
 
@@ -957,19 +999,32 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
 /// at its largest detent never announces "increase". Dismiss is offered only
 /// when a swipe would actually dismiss the sheet - a locked sheet must not
 /// claim it.
+///
+/// The two are separate widgets, as the strip belongs to the header and the
+/// screen reader's node behind it.
 class _DragHandle extends StatefulWidget {
+  /// The pill and the strip that takes taps.
   const _DragHandle({
     required this.size,
-    required this.color,
-    required this.labels,
+    required Color this.color,
+    required this.controller,
+    required this.detentOffsets,
+  }) : labels = null,
+       onDismiss = null;
+
+  /// The screen reader's node, which draws nothing.
+  const _DragHandle.semantics({
+    required this.size,
+    required BubblesSheetLabels this.labels,
     required this.controller,
     required this.detentOffsets,
     required this.onDismiss,
-  });
+  }) : color = null;
 
+  /// Of the pill.
   final Size size;
-  final Color color;
-  final BubblesSheetLabels labels;
+  final Color? color;
+  final BubblesSheetLabels? labels;
   final SheetController controller;
   final List<SheetOffset> detentOffsets;
   final VoidCallback? onDismiss;
@@ -987,8 +1042,8 @@ class _DragHandleState extends State<_DragHandle> {
   static const Duration _stepDuration = Duration(milliseconds: 300);
   static const Curve _stepCurve = Curves.easeOutCubic;
 
-  /// Apple's smallest touch target.
-  static const double _semanticsExtent = 44;
+  /// The least a touch target may be: 48 on Android, 44 on iOS.
+  static const double _minTarget = 48;
 
   late _Neighbours _neighbours = _resolve();
 
@@ -1046,50 +1101,45 @@ class _DragHandleState extends State<_DragHandle> {
     final (:larger, :smaller, :smallest) = _neighbours;
     final next = larger ?? smallest;
     final onTap = next == null ? null : () => _step(next);
+    final size = widget.size;
+    if (widget.labels case final labels?) {
+      return Semantics(
+        label: labels.grabber ?? 'Sheet grabber',
+        hint: larger != null || smaller != null
+            ? labels.grabberHint ?? 'Swipe up or down to change the sheet height'
+            : null,
+        button: true,
+        container: true,
+        sortKey: _kGrabberFirst,
+        onTap: onTap,
+        onIncrease: larger == null ? null : () => _step(larger),
+        onDecrease: smaller == null ? null : () => _step(smaller),
+        onDismiss: widget.onDismiss,
+        // Hangs from the top of the sheet rather than being centred on the pill:
+        // the surface would clip off what reaches above it.
+        child: SizedBox(
+          width: math.max(_minTarget, size.width),
+          height: math.max(_minTarget, size.height + 10),
+        ),
+      );
+    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
       onTap: onTap,
-      child: Stack(
-        alignment: Alignment.topCenter,
-        clipBehavior: Clip.none,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 4),
-            child: Center(
-              heightFactor: 1,
-              child: Container(
-                width: widget.size.width,
-                height: widget.size.height,
-                decoration: BoxDecoration(
-                  color: widget.color,
-                  borderRadius: BorderRadius.circular(widget.size.height / 2),
-                ),
-              ),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 4),
+        child: Center(
+          heightFactor: 1,
+          child: Container(
+            width: size.width,
+            height: size.height,
+            decoration: BoxDecoration(
+              color: widget.color,
+              borderRadius: BorderRadius.circular(size.height / 2),
             ),
           ),
-          // The strip is far shorter than a touch target. The node hangs below it,
-          // behind the title, rather than being centred on the pill: the surface
-          // would clip off what reaches above the sheet.
-          Positioned(
-            top: 0,
-            width: _semanticsExtent,
-            height: _semanticsExtent,
-            child: Semantics(
-              label: widget.labels.grabber ?? 'Sheet grabber',
-              hint: larger != null || smaller != null
-                  ? widget.labels.grabberHint ?? 'Swipe up or down to change the sheet height'
-                  : null,
-              button: true,
-              container: true,
-              onTap: onTap,
-              onIncrease: larger == null ? null : () => _step(larger),
-              onDecrease: smaller == null ? null : () => _step(smaller),
-              onDismiss: widget.onDismiss,
-              child: const SizedBox.expand(),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
