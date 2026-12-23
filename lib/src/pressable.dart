@@ -48,9 +48,16 @@ class _BubblesPressableState extends State<BubblesPressable> {
   void _setDown(bool down) => setState(() => _down = down);
 
   @override
+  void didUpdateWidget(BubblesPressable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A finger still holding must not leave it pressed once enabled again.
+    if (widget.onTap == null) _down = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null;
-    final down = enabled && _down;
+    final down = _down;
     final reduced = bubblesReduceMotion(disableAnimations: MediaQuery.maybeDisableAnimationsOf(context) ?? false);
     final duration = Duration(milliseconds: down ? 100 : 180);
 
@@ -95,13 +102,23 @@ class _BubblesPressableState extends State<BubblesPressable> {
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call()),
         ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(onInvoke: (_) => widget.onTap?.call()),
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? (_) => _setDown(true) : null,
-        onTapUp: enabled ? (_) => _setDown(false) : null,
-        onTapCancel: enabled ? () => _setDown(false) : null,
+      // GestureDetector's own semantics offer a tap whenever it has a
+      // recognizer, disabled or not.
+      child: Semantics(
         onTap: widget.onTap,
-        child: widget.layout?.call(visual) ?? visual,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          // Attached even when disabled: dropping them mid-press disposes the
+          // recognizer during build, and its onTapCancel calls setState there.
+          onTapDown: (_) {
+            if (widget.onTap != null) _setDown(true);
+          },
+          onTapUp: (_) => _setDown(false),
+          onTapCancel: () => _setDown(false),
+          onTap: widget.onTap,
+          child: widget.layout?.call(visual) ?? visual,
+        ),
       ),
     );
   }

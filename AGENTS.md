@@ -154,5 +154,5 @@ introduce one as a side effect of another change.
 ## Known baseline (2026-12-23, at the 0.9.0 release)
 
 `dart format --output=none --set-exit-if-changed .` and `flutter analyze` are clean and
-`flutter test` is 268/268 green, on Flutter 3.50.1 and on 3.44.3 with downgraded
+`flutter test` is 270/270 green, on Flutter 3.50.1 and on 3.44.3 with downgraded
 dependencies. See `docs/agents/verification.md` for the check tiers.

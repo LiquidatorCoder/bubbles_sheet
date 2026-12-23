@@ -79,7 +79,7 @@ Recorded here because a check that is green for the wrong reason is worse than a
   `package:flutter/material.dart` in favour of `package:material_ui`, which needs Flutter
   ≥3.47 — above this package's `>=3.44.0` floor. So each of those imports carries a
   documented `// ignore: deprecated_member_use` (PR #16) instead of moving.
-- **`test` is green**: 268 tests at the 0.9.0 release.
+- **`test` is green**: 270 tests at the 0.9.0 release.
 - **CI** (`.github/workflows/ci.yml`) runs every check on each PR, and the tests again on the
   3.44 floor with downgraded dependencies.
 

@@ -2,6 +2,7 @@ import 'package:bubbles_sheet/bubbles_sheet.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -88,5 +89,63 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(scaleOf(tester, find.text('Apply')), 1);
     await gesture.cancel();
+  });
+
+  Future<void> openListening(WidgetTester tester, ValueNotifier<bool> enabled) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => GestureDetector(
+              onTap: () => showBubblesSheet<void>(
+                context,
+                title: 'Filter',
+                primaryCtaListenable: enabled,
+                primaryCtaBuilder: (_) => BubblesSheetCta(title: 'Apply', enabled: enabled.value, onTap: () {}),
+                builder: (_) => const SizedBox(height: 100),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a CTA disabled while held does not throw, offers no tap, and comes back unpressed', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final enabled = ValueNotifier(true);
+    addTearDown(enabled.dispose);
+    await openListening(tester, enabled);
+    bool tappable() =>
+        tester.getSemantics(find.bySemanticsLabel('Apply')).getSemanticsData().hasAction(SemanticsAction.tap);
+    expect(tappable(), isTrue);
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text('Apply')));
+    await tester.pump(const Duration(milliseconds: 200));
+    enabled.value = false;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tappable(), isFalse);
+
+    enabled.value = true;
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester, find.text('Apply')), 1);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(scaleOf(tester, find.text('Apply')), 1);
+    semantics.dispose();
+  });
+
+  testWidgets('closing the sheet while the CTA is held does not throw', (tester) async {
+    await open(tester);
+    final gesture = await tester.startGesture(tester.getCenter(find.text('Apply')));
+    await tester.pump(const Duration(milliseconds: 200));
+    Navigator.of(tester.element(find.text('Apply'))).pop();
+    await tester.pumpAndSettle();
+    await gesture.up();
+    expect(tester.takeException(), isNull);
   });
 }
