@@ -1,3 +1,11 @@
+## 0.10.1
+
+- The grabber's screen-reader area is at least 48 by 48. It became tappable in
+  0.9.0 but was only as large as the pill, 36 by 4, so it was hard to find by
+  touch and failed Apple's and Android's tap target guidelines in an app's own
+  tests. It lies behind the header's buttons and the content, which keep their
+  own touches, and is still read before them. The pill looks the same.
+
 ## 0.10.0
 
 - Content that animates its own height inside a `fit` sheet finishes on time.
