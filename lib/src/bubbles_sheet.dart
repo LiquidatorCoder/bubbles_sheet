@@ -352,7 +352,8 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
   final detents = options.detents;
   final initial = options.initialDetent ?? detents.first;
   final hasLarge = detents.contains(BubblesSheetDetent.large);
-  final fitOnly = detents.length == 1 && detents.single == BubblesSheetDetent.fit;
+  final hasFit = detents.contains(BubblesSheetDetent.fit);
+  final fitOnly = hasFit && detents.length == 1;
   final dismissKeyboardOnDrag = options.dismissKeyboardOnDrag;
   final controller = SheetController();
   late final BubblesSheetRoute<T> route;
@@ -366,6 +367,7 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
       detents: detents,
       initialDetent: initial,
       hasLarge: hasLarge,
+      hasFit: hasFit,
       fitOnly: fitOnly,
       title: live.title,
       trailingAction: live.trailingAction,
@@ -388,7 +390,8 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
     );
   }
 
-  Widget viewportBuilder(BuildContext ctx, Widget child) => _BubblesSheetViewport(controller: controller, child: child);
+  Widget viewportBuilder(BuildContext ctx, Widget child) =>
+      _BubblesSheetViewport(controller: controller, hasFit: hasFit, child: child);
 
   if (page == null) {
     return route = BubblesSheetRoute<T>(
@@ -418,13 +421,21 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
 /// software keyboard and, on Android, the navigation bar (that part of the lift
 /// gives way as the sheet goes flush).
 ///
+/// A sheet with a `fit` detent ([hasFit]) takes its height from its content, so
+/// its content keeps one width: the viewport spans the screen, the surface cuts
+/// the side inset from what it paints, and the content is laid out at the
+/// floating width throughout. If the width followed the inset, every frame of a
+/// height animation in the content would lay it out at a new width, and
+/// `AnimatedSize` restarts whenever its child's size changes.
+///
 /// The [BubblesFlush] is created ONCE in `initState` — never
 /// inside the build closure. The viewport rebuilds whenever the keyboard inset
 /// changes, and the flush has to remember past layouts across rebuilds.
 class _BubblesSheetViewport extends StatefulWidget {
-  const _BubblesSheetViewport({required this.controller, required this.child});
+  const _BubblesSheetViewport({required this.controller, required this.hasFit, required this.child});
 
   final SheetController controller;
+  final bool hasFit;
   final Widget child;
 
   @override
@@ -493,8 +504,9 @@ class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
               builder: (_, flush, _) {
                 _flush.didApply(flush);
                 final inset = lerpDouble(metrics.inset, 0, flush)!;
+                final side = widget.hasFit ? 0.0 : inset;
                 return Padding(
-                  padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
+                  padding: EdgeInsets.fromLTRB(side, 0, side, inset),
                   child: SheetViewport(
                     padding: EdgeInsets.only(
                       top: view.top + metrics.topInset,
@@ -518,6 +530,7 @@ class _BubblesSheet extends StatefulWidget {
     required this.detents,
     required this.initialDetent,
     required this.hasLarge,
+    required this.hasFit,
     required this.fitOnly,
     required this.title,
     required this.trailingAction,
@@ -536,6 +549,7 @@ class _BubblesSheet extends StatefulWidget {
   final List<BubblesSheetDetent> detents;
   final BubblesSheetDetent initialDetent;
   final bool hasLarge;
+  final bool hasFit;
   final bool fitOnly;
   final String? title;
   final BubblesSheetAction? trailingAction;
@@ -610,6 +624,7 @@ class _BubblesSheetState extends State<_BubblesSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final inset = BubblesSheetThemeData.of(context).metrics.inset;
     final chrome = _BubblesSheetChrome(
       controller: widget.controller,
       detentOffsets: _detentOffsets,
@@ -625,6 +640,14 @@ class _BubblesSheetState extends State<_BubblesSheet> {
       dark: widget.dark,
       body: widget.body,
     );
+    // Inside the sheet's drag area, unlike `Sheet.padding`, so a flush sheet can
+    // be dragged from the very edge of the screen.
+    final content = widget.hasFit
+        ? Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: chrome,
+          )
+        : chrome;
     return Sheet(
       controller: widget.controller,
       initialOffset: _toOffset(widget.initialDetent),
@@ -637,15 +660,16 @@ class _BubblesSheetState extends State<_BubblesSheet> {
         builder: (ctx, child) => _BubblesSheetSurface(
           controller: widget.controller,
           hasLarge: widget.hasLarge,
+          hasFit: widget.hasFit,
           dark: widget.dark,
           child: child,
         ),
       ),
       child: widget.fitOnly
-          ? chrome
+          ? content
           : BubblesScrollOverdragSettle(
               controller: widget.controller,
-              child: chrome,
+              child: content,
             ),
     );
   }
@@ -664,12 +688,14 @@ class _BubblesSheetSurface extends StatefulWidget {
   const _BubblesSheetSurface({
     required this.controller,
     required this.hasLarge,
+    required this.hasFit,
     required this.dark,
     required this.child,
   });
 
   final SheetController controller;
   final bool hasLarge;
+  final bool hasFit;
   final bool dark;
   final Widget child;
 
@@ -726,6 +752,7 @@ class _BubblesSheetSurfaceState extends State<_BubblesSheetSurface> {
         // device edge — i.e. parked at the large detent. A fit-only sheet is
         // "at max" while still floating, so it keeps its rounded corners.
         squareWhenParkedAtMax: widget.hasLarge,
+        spansViewport: widget.hasFit,
       ),
       repaint: _repaint!,
       color: palette.surface,

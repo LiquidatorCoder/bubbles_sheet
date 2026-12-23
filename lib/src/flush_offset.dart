@@ -36,7 +36,8 @@ class BubblesFlushOffset implements SheetOffset {
 /// kisses the device edges.
 ///
 /// It follows the sheet's height from [kBubblesFlushBegin] to
-/// [kBubblesFlushEnd], but the inset it drives sets the content's width, and
+/// [kBubblesFlushEnd]. In a modal sheet with a `fit` detent only the painted
+/// surface follows it. In every other sheet the inset sets the content's width, and
 /// the width can rewrap text and change the height again. Following the height
 /// blindly therefore never settles when a line wraps at one width and not at
 /// the other: the sheet jumps between the two on every frame.

@@ -30,6 +30,7 @@ class BubblesSurfaceGeometry {
     required this.inset,
     this.squareWhenParkedAtMax = false,
     this.squareWhenFlush = false,
+    this.spansViewport = false,
   });
 
   final SheetController controller;
@@ -47,6 +48,11 @@ class BubblesSurfaceGeometry {
 
   /// Square the bottom corners once [flushAnim] has reached the flush end.
   final bool squareWhenFlush;
+
+  /// The sheet's box is as wide as the screen, and the floating inset is cut from
+  /// the painted surface instead of from the box. The content then keeps its
+  /// width while the inset moves.
+  final bool spansViewport;
 
   double _bottomRadius() {
     final m = controller.metrics;
@@ -76,10 +82,11 @@ class BubblesSurfaceGeometry {
   RRect resolve(Size size) {
     final bottom = Radius.circular(_bottomRadius());
     final top = Radius.circular(topRadius);
+    final side = spansViewport ? lerpDouble(inset, 0, flushAnim.value)! : 0.0;
     return RRect.fromLTRBAndCorners(
+      side,
       0,
-      0,
-      size.width,
+      size.width - side,
       visibleHeight(size.height),
       topLeft: top,
       topRight: top,
@@ -95,7 +102,8 @@ class BubblesSurfaceGeometry {
       deviceRadius != other.deviceRadius ||
       inset != other.inset ||
       squareWhenParkedAtMax != other.squareWhenParkedAtMax ||
-      squareWhenFlush != other.squareWhenFlush;
+      squareWhenFlush != other.squareWhenFlush ||
+      spansViewport != other.spansViewport;
 }
 
 /// One stable [Listenable] for a surface's painter and clipper, fed by the
@@ -156,7 +164,9 @@ class BubblesSheetSurfaceBox extends StatelessWidget {
       painter: _SurfacePainter(geometry: geometry, color: color, shadows: shadows, repaint: repaint),
       child: ClipRRect(
         clipper: _SurfaceClipper(geometry: geometry, reclip: repaint),
-        child: child,
+        // The whole visible surface takes touches, also where nothing is laid
+        // out on it, and nothing outside it does.
+        child: Listener(behavior: HitTestBehavior.opaque, child: child),
       ),
     );
   }
@@ -178,6 +188,11 @@ class _SurfacePainter extends CustomPainter {
     }
     canvas.drawRRect(rrect, Paint()..color = color);
   }
+
+  /// A painter takes touches over its whole box by default, which can be wider
+  /// than the surface it paints.
+  @override
+  bool hitTest(Offset position) => false;
 
   @override
   bool shouldRepaint(_SurfacePainter old) =>

@@ -230,16 +230,9 @@ void main() {
                 title: 'Anim',
                 builder: (_) => ValueListenableBuilder<double>(
                   valueListenable: height,
-                  // Align loosens the body's tight width constraints so
-                  // RenderAnimatedSize animates height continuously instead of
-                  // restarting whenever the sheet's side inset changes.
-                  builder: (_, h, _) => Align(
-                    alignment: Alignment.topCenter,
-                    heightFactor: 1,
-                    child: AnimatedSize(
-                      duration: const Duration(milliseconds: 160),
-                      child: SizedBox(key: const Key('body'), width: 200, height: h),
-                    ),
+                  builder: (_, h, _) => AnimatedSize(
+                    duration: const Duration(milliseconds: 160),
+                    child: SizedBox(key: const Key('body'), width: double.infinity, height: h),
                   ),
                 ),
               ),
@@ -259,7 +252,7 @@ void main() {
     final widths = <double>[];
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 16));
-      widths.add(tester.getSize(find.byType(Sheet)).width);
+      widths.add(surfaceClip(tester, find.byType(Sheet)).width);
     }
     var changes = 0;
     for (var i = 1; i < widths.length; i++) {
@@ -277,7 +270,7 @@ void main() {
     height.value = 350;
     await tester.pumpAndSettle();
     expect(
-      tester.getSize(find.byType(Sheet)).width,
+      surfaceClip(tester, find.byType(Sheet)).width,
       moreOrLessEquals(screen.width - 2 * inset, epsilon: 0.01),
     );
   });
@@ -306,22 +299,22 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
 
     // Rotate to portrait (400 x 800): 354px is below begin -> floats.
     tester.view.physicalSize = const Size(400, 800);
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
 
     // Rotate back to landscape (800 x 400): flushes again.
     tester.view.physicalSize = const Size(800, 400);
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
 
     // Exact 2:1 aspect-ratio resize (+400w, +200h): 354px on 600h is 59% -> floats.
     tester.view.physicalSize = const Size(1200, 600);
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
   });
 
   testWidgets(
@@ -349,15 +342,15 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+      expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
 
       await tester.fling(find.text('Android'), const Offset(0, -400), 1500);
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
+      expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
 
       await tester.fling(find.text('Android'), const Offset(0, 400), 1500);
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+      expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
@@ -388,21 +381,21 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
 
     for (var kb = 60.0; kb <= 360.0; kb += 60.0) {
       tester.view.viewInsets = FakeViewPadding(bottom: kb);
       await tester.pump(const Duration(milliseconds: 16));
     }
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
 
     for (var kb = 300.0; kb >= 0.0; kb -= 60.0) {
       tester.view.viewInsets = FakeViewPadding(bottom: kb);
       await tester.pump(const Duration(milliseconds: 16));
     }
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(0, epsilon: 0.5));
   });
 
   testWidgets('a fit sheet whose unwrapped height drops below flush begin floats cleanly at medium', (tester) async {
@@ -444,7 +437,7 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
   });
 
   testWidgets('swapping the controller on BubblesPagedSheetViewport and Surface follows the new controller', (
@@ -650,9 +643,8 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    final modalRect = tester.getRect(find.byType(Sheet));
     final modalClip = surfaceClip(tester, find.byType(Sheet));
-    final currentInset = modalRect.left;
+    final currentInset = modalClip.left;
     expect(currentInset, greaterThan(1));
     expect(currentInset, lessThan(inset - 1));
     final expectedBottomRadius = math.max(deviceRadius - currentInset, const BubblesSheetMetrics().topRadius);
@@ -738,10 +730,9 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      final rect = tester.getRect(find.byType(Sheet));
       final clip = surfaceClip(tester, find.byType(Sheet));
       await tester.pumpWidget(const SizedBox());
-      return (left: rect.left, bottomRadius: clip.blRadiusX);
+      return (left: clip.left, bottomRadius: clip.blRadiusX);
     }
 
     // Short fit (below begin): flush = 0, inset = 16, bottomRadius = 55 - 16 = 39.
@@ -820,7 +811,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     loaded.value = true;
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
   });
 
   testWidgets('content shrinking mid-drag on a wrapping sheet returns to the floating inset', (tester) async {
@@ -844,11 +835,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     double bodyHeight() => tester.getSize(find.byKey(const Key('body'))).height;
-    expect(bodyHeight(), 470);
+    expect(bodyHeight(), 550);
 
     final gesture = await tester.startGesture(tester.getCenter(find.text('Drag')));
-    // Down until the body rewraps, back up while it shrinks to 150, then down to
-    // below the height where a sheet starts to go flush.
+    // Down, back up while the body shrinks to 150, then down to below the height
+    // where a sheet starts to go flush.
     for (var i = 0; i < 8; i++) {
       await gesture.moveBy(const Offset(0, 8));
       await tester.pump(const Duration(milliseconds: 16));
@@ -859,11 +850,11 @@ void main() {
       loaded.value = true;
       await tester.pump(const Duration(milliseconds: 16));
     }
-    for (var i = 0; i < 10; i++) {
+    for (var i = 0; i < 14; i++) {
       await gesture.moveBy(const Offset(0, 10));
       await tester.pump(const Duration(milliseconds: 16));
     }
-    expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
     await gesture.up();
     await tester.pumpAndSettle();
   });
@@ -892,12 +883,12 @@ void main() {
     await tester.pumpAndSettle();
 
     gesture = await tester.startGesture(tester.getCenter(find.text('Medium')));
-    var left = tester.getRect(find.byType(Sheet)).left;
+    var left = surfaceClip(tester, find.byType(Sheet)).left;
     var largest = 0.0;
     for (var i = 0; i < 60; i++) {
       await gesture.moveBy(const Offset(0, -5));
       await tester.pump(const Duration(milliseconds: 16));
-      final next = tester.getRect(find.byType(Sheet)).left;
+      final next = surfaceClip(tester, find.byType(Sheet)).left;
       largest = math.max(largest, (next - left).abs());
       left = next;
     }
@@ -947,7 +938,7 @@ void main() {
       await tester.pumpAndSettle();
       // One re-evaluation, on the viewport the new inset leaves at the old flush.
       final after = flushOn(800 - 48 * (1 - before));
-      expect(tester.getRect(surface).left, moreOrLessEquals(48 * (1 - after), epsilon: 0.5));
+      expect(surfaceClip(tester, surface).left, moreOrLessEquals(48 * (1 - after), epsilon: 0.5));
     });
   }
 
@@ -996,7 +987,7 @@ void main() {
         }
         await tester.pumpAndSettle();
         final surface = paged ? find.byType(BubblesPagedSheetSurface) : find.byType(Sheet);
-        expect(tester.getRect(surface).left, moreOrLessEquals(inset, epsilon: 0.5));
+        expect(surfaceClip(tester, surface).left, moreOrLessEquals(inset, epsilon: 0.5));
       });
     }
   }
@@ -1048,14 +1039,18 @@ void main() {
     expect(sizes, hasLength(1));
   });
 
-  /// Drags the sheet and returns its left edge on every frame, starting at rest.
+  /// Drags the sheet and returns its left edge on every frame, starting at rest:
+  /// the painted edge, or the box's for a sheet with no painted surface.
   Future<List<double>> dragged(WidgetTester tester, Finder surface, Offset at, double step, int count) async {
+    double left() => find.descendant(of: surface, matching: find.byType(ClipRRect)).evaluate().isEmpty
+        ? tester.getRect(surface).left
+        : surfaceClip(tester, surface).left;
     final gesture = await tester.startGesture(at);
-    final lefts = [tester.getRect(surface).left];
+    final lefts = [left()];
     for (var i = 0; i < count; i++) {
       await gesture.moveBy(Offset(0, step));
       await frames(tester, 1);
-      lefts.add(tester.getRect(surface).left);
+      lefts.add(left());
     }
     await gesture.up();
     await tester.pumpAndSettle();
@@ -1183,13 +1178,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         final surface = paged ? find.byType(BubblesPagedSheetSurface) : find.byType(Sheet);
-        expect(tester.getRect(surface).left, moreOrLessEquals(0, epsilon: 0.5));
+        expect(surfaceClip(tester, surface).left, moreOrLessEquals(0, epsilon: 0.5));
 
         await slideKeyboard(tester, 0, up);
         await slideKeyboard(tester, up, dip, settle: false);
         await slideKeyboard(tester, dip, up);
         await slideKeyboard(tester, up, 0);
-        expect(tester.getRect(surface).left, moreOrLessEquals(0, epsilon: 0.5));
+        expect(surfaceClip(tester, surface).left, moreOrLessEquals(0, epsilon: 0.5));
       },
       variant: TargetPlatformVariant.only(platform),
     );
@@ -1211,9 +1206,9 @@ void main() {
   );
 
   for (final (label, body, drag, fling) in <(String, Widget Function(), double, bool)>[
-    ('shorter than medium, dragged a little', () => wrappingBody(550, 350), 60, false),
+    ('shorter than medium, dragged a little', () => wrappingBody(550, 350), 120, false),
     ('shorter than medium, dragged far', () => wrappingBody(550, 350), 200, false),
-    ('just above medium, dragged a little', () => wrappingBody(550, 365), 60, false),
+    ('just above medium, dragged a little', () => wrappingBody(550, 365), 120, false),
     ('just above medium, dragged far', () => wrappingBody(550, 365), 200, false),
     ('of real text, flung', paragraph, 200, true),
   ]) {
@@ -1231,11 +1226,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      var last = tester.getRect(find.byType(Sheet)).left;
+      var last = surfaceClip(tester, find.byType(Sheet)).left;
       var largest = 0.0;
       Future<void> step() async {
         await frames(tester, 1);
-        final left = tester.getRect(find.byType(Sheet)).left;
+        final left = surfaceClip(tester, find.byType(Sheet)).left;
         largest = math.max(largest, (left - last).abs());
         last = left;
       }
@@ -1255,7 +1250,7 @@ void main() {
         await step();
       }
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+      expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
       if (!fling) expect(largest, lessThan(2));
     });
   }
@@ -1381,7 +1376,11 @@ void main() {
                       .clamp(0.0, 1.0);
               // Android's lift gives way with the flush, which follows the
               // offset and so can trail the height it leaves by one evaluation.
-              expect(rect.left, moreOrLessEquals(inset * (1 - raw), epsilon: android ? 2 : 1), reason: '$log');
+              expect(
+                surfaceClip(tester, surface).left,
+                moreOrLessEquals(inset * (1 - raw), epsilon: android ? 2 : 1),
+                reason: '$log',
+              );
             }
             tester.state<NavigatorState>(find.byType(Navigator).first).pop();
             await settle();

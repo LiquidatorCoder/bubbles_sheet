@@ -105,22 +105,6 @@ void main() {
     });
   }
 
-  testWidgets('the inset still follows content that grows or shrinks while open', (tester) async {
-    final height = ValueNotifier<double>(200);
-    addTearDown(height.dispose);
-    await open(tester, wrapBelow: 0, height: height);
-    double width() => tester.getSize(find.byKey(const Key('body'))).width;
-    expect(width(), screen.width - 32);
-
-    height.value = 560;
-    await tester.pumpAndSettle();
-    expect(width(), greaterThan(385));
-
-    height.value = 200;
-    await tester.pumpAndSettle();
-    expect(width(), screen.width - 32);
-  });
-
   testWidgets('a tall paged sheet holds still wherever its text wraps', (tester) async {
     tester.view
       ..devicePixelRatio = 1.0
