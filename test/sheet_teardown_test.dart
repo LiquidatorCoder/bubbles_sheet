@@ -113,7 +113,9 @@ void main() {
     BubblesDeviceCornerRadius.setValueForTesting(62);
     sizeView(tester);
     final nav = await pumpHost(tester, detents: const [BubblesSheetDetent.large]);
-    await openWithKeyboard(tester);
+    // No keyboard: with one up the sheet floats above it and is not flush.
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
 
     // The surface paints and clips to one rounded rect; read its corners from
     // the clipper the way the render tree resolves them.
@@ -141,7 +143,6 @@ void main() {
 
     nav.currentState!.pop();
     for (var i = 1; i <= 6; i++) {
-      tester.view.viewInsets = FakeViewPadding(bottom: keyboard * (1 - i / 6));
       await tester.pump(const Duration(milliseconds: 40));
       expect(surfaceRadius(), before, reason: 'frame $i of the exit');
     }

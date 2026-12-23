@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:bubbles_sheet/src/sheet_accessibility.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
@@ -117,7 +118,11 @@ class BubblesSheetRoute<T> extends ModalSheetRoute<T> {
     required super.barrierDismissible,
     required super.swipeDismissible,
     super.settings,
+    CapturedThemes? themes,
+    GlobalKey<NavigatorState>? pageNavigatorKey,
   }) : _sheetController = controller,
+       _themes = themes,
+       _pageNavigatorKey = pageNavigatorKey,
        super(
          swipeDismissSensitivity: kBubblesSwipeDismissSensitivity,
          transitionDuration: kBubblesSheetTransitionDuration,
@@ -126,7 +131,96 @@ class BubblesSheetRoute<T> extends ModalSheetRoute<T> {
        );
 
   final SheetController _sheetController;
+
+  /// The caller's inherited themes, which the navigator would otherwise hide.
+  final CapturedThemes? _themes;
+
+  /// The page navigator of a paged sheet; null for a modal sheet.
+  final GlobalKey<NavigatorState>? _pageNavigatorKey;
   _DragTrackingController? _dragController;
+  bool _dismissingSheet = false;
+
+  /// Closes the whole sheet as `maybePop` does, from any page of a paged one.
+  void dismissSheet() => _asSheetDismissal(() => navigator?.maybePop());
+
+  // Holds only for the synchronous part of [dismiss], which is where
+  // `maybePop` asks [willPop].
+  void _asSheetDismissal(VoidCallback dismiss) {
+    _dismissingSheet = true;
+    try {
+      dismiss();
+    } finally {
+      _dismissingSheet = false;
+    }
+  }
+
+  /// A back gesture or back button steps back a page before it closes a paged
+  /// sheet.
+  ///
+  /// willPop, not a PopScope: a `doNotPop` disposition would also disable
+  /// swipe-to-dismiss and the close button.
+  @override
+  Future<RoutePopDisposition> willPop() async {
+    final pages = _pageNavigatorKey?.currentState;
+    if (!_dismissingSheet && pages != null) {
+      Route<Object?>? top;
+      // Pops nothing: the predicate accepts the first route it sees.
+      pages.popUntil((route) {
+        top = route;
+        return true;
+      });
+      // A blocked first page is asked too, so its PopScope is honoured.
+      if (pages.canPop() || top?.popDisposition == RoutePopDisposition.doNotPop) {
+        await pages.maybePop();
+        return RoutePopDisposition.doNotPop;
+      }
+    }
+    // Deprecated, but still what `maybePop` asks first.
+    // ignore: deprecated_member_use
+    return super.willPop();
+  }
+
+  /// smooth_sheets' barrier, told apart from a back gesture and labelled.
+  @override
+  Widget buildModalBarrier() {
+    final barrier = super.buildModalBarrier();
+    return Builder(
+      builder: (context) {
+        final label = bubblesLocalizations(context)?.modalBarrierDismissLabel ?? 'Dismiss';
+        return switch (barrier) {
+          AnimatedModalBarrier(:final onDismiss?) => AnimatedModalBarrier(
+            color: barrier.color,
+            dismissible: barrier.dismissible,
+            semanticsLabel: barrierLabel ?? label,
+            barrierSemanticsDismissible: barrier.barrierSemanticsDismissible,
+            onDismiss: () => _asSheetDismissal(onDismiss),
+          ),
+          ModalBarrier(:final onDismiss?) => ModalBarrier(
+            color: barrier.color,
+            dismissible: barrier.dismissible,
+            semanticsLabel: barrierLabel ?? label,
+            barrierSemanticsDismissible: barrier.barrierSemanticsDismissible,
+            onDismiss: () => _asSheetDismissal(onDismiss),
+          ),
+          _ => barrier,
+        };
+      },
+    );
+  }
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
+    final page = super.buildPage(context, animation, secondaryAnimation);
+    return BubblesSheetRouteScope(
+      route: this,
+      // A screen reader treats the sheet as a route of its own.
+      child: Semantics(
+        scopesRoute: true,
+        explicitChildNodes: true,
+        child: _themes?.wrap(page) ?? page,
+      ),
+    );
+  }
 
   @override
   AnimationController createAnimationController() {
@@ -187,6 +281,7 @@ class BubblesSheetRoute<T> extends ModalSheetRoute<T> {
       animation: animation,
       controller: _sheetController,
       userGestureInProgress: () => navigator?.userGestureInProgress ?? false,
+      disableAnimations: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
       child: child,
     );
   }
@@ -200,6 +295,21 @@ class BubblesSheetRoute<T> extends ModalSheetRoute<T> {
     // never lingers on an otherwise idle app.
     binding.ensureVisualUpdate();
   }
+}
+
+/// Lets a sheet's own chrome reach the route that hosts it without depending on
+/// `ModalRoute`.
+@internal
+class BubblesSheetRouteScope extends InheritedWidget {
+  const BubblesSheetRouteScope({required this.route, required super.child, super.key});
+
+  final BubblesSheetRoute<Object?> route;
+
+  static BubblesSheetRoute<Object?>? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<BubblesSheetRouteScope>()?.route;
+
+  @override
+  bool updateShouldNotify(BubblesSheetRouteScope oldWidget) => !identical(route, oldWidget.route);
 }
 
 /// The route's animation controller, which also remembers how fast it was last
@@ -346,23 +456,30 @@ class _ThrowSimulation extends Simulation {
 /// ends from rest. The accepted edge: grabbing the sheet mid-open switches the
 /// mapping, so the sheet jumps by the difference of the two, scaled by how far
 /// from rest it still was.
+///
+/// With reduced motion the sheet cross-fades in place instead, unless a finger
+/// has dragged it since it was last fully open: a released drag slides on from
+/// where the finger left it.
 class _SheetTravelTransition extends SingleChildRenderObjectWidget {
   const _SheetTravelTransition({
     required this.animation,
     required this.controller,
     required this.userGestureInProgress,
+    required this.disableAnimations,
     required super.child,
   });
 
   final Animation<double> animation;
   final SheetController controller;
   final ValueGetter<bool> userGestureInProgress;
+  final bool disableAnimations;
 
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderSheetTravel(
     animation: animation,
     controller: controller,
     userGestureInProgress: userGestureInProgress,
+    disableAnimations: disableAnimations,
   );
 
   @override
@@ -370,7 +487,8 @@ class _SheetTravelTransition extends SingleChildRenderObjectWidget {
     renderObject
       ..animation = animation
       ..controller = controller
-      ..userGestureInProgress = userGestureInProgress;
+      ..userGestureInProgress = userGestureInProgress
+      ..disableAnimations = disableAnimations;
   }
 }
 
@@ -379,20 +497,53 @@ class _RenderSheetTravel extends RenderProxyBox {
     required Animation<double> animation,
     required SheetController controller,
     required this.userGestureInProgress,
+    required bool disableAnimations,
   }) : _animation = animation,
-       _controller = controller;
+       _controller = controller,
+       _disableAnimations = disableAnimations;
 
   ValueGetter<bool> userGestureInProgress;
+  bool _dragged = false;
+  bool _fades = false;
+
+  bool _disableAnimations;
+  // Write-only: the render object never reads it back, the widget owns it.
+  // ignore: avoid_setters_without_getters
+  set disableAnimations(bool value) {
+    if (value == _disableAnimations) return;
+    _disableAnimations = value;
+    _onTick();
+  }
+
+  void _onTick() {
+    if (_animation.value >= 1) {
+      _dragged = false;
+    } else if (userGestureInProgress()) {
+      _dragged = true;
+    }
+    final fades = !_dragged && bubblesReduceMotion(disableAnimations: _disableAnimations);
+    if (fades != _fades) {
+      _fades = fades;
+      markNeedsCompositingBitsUpdate();
+    }
+    markNeedsPaint();
+    // The translation moves the semantics rects too. Flutter 3.44 keeps the
+    // cached ones otherwise, leaving them where the open animation was.
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _fades && child != null;
 
   Animation<double> _animation;
   // Write-only: the render object never reads it back, the widget owns it.
   // ignore: avoid_setters_without_getters
   set animation(Animation<double> value) {
     if (value == _animation) return;
-    if (attached) _animation.removeListener(markNeedsPaint);
+    if (attached) _animation.removeListener(_onTick);
     _animation = value;
-    if (attached) _animation.addListener(markNeedsPaint);
-    markNeedsPaint();
+    if (attached) _animation.addListener(_onTick);
+    _onTick();
   }
 
   SheetController _controller;
@@ -407,18 +558,19 @@ class _RenderSheetTravel extends RenderProxyBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _animation.addListener(markNeedsPaint);
+    _animation.addListener(_onTick);
+    _onTick();
   }
 
   @override
   void detach() {
-    _animation.removeListener(markNeedsPaint);
+    _animation.removeListener(_onTick);
     super.detach();
   }
 
   Offset get _translation {
     final remaining = 1 - _animation.value;
-    if (remaining <= 0) return Offset.zero;
+    if (remaining <= 0 || _fades) return Offset.zero;
     final travel = userGestureInProgress() ? size.height : travelFor(_controller.metrics, size.height);
     return Offset(0, remaining * travel);
   }
@@ -441,7 +593,14 @@ class _RenderSheetTravel extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (child != null) super.paint(context, offset + _translation);
+    if (child == null) return;
+    if (!_fades) {
+      layer = null;
+      super.paint(context, offset + _translation);
+      return;
+    }
+    final alpha = (_animation.value.clamp(0.0, 1.0) * 255).round();
+    layer = context.pushOpacity(offset, alpha, super.paint, oldLayer: layer as OpacityLayer?);
   }
 
   @override

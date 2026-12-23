@@ -9,7 +9,7 @@ version: 1.0.0
 
 environment:
   sdk: ^3.11.1
-  flutter: ">=3.27.0"
+  flutter: ">=3.44.0"
 
 dependencies:
   flutter:

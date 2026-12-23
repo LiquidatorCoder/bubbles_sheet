@@ -3,8 +3,8 @@
 `tool/harness/verify` is the only thing that decides whether this repo's changes pass. An
 agent's judgement is not verification; the daemon-signed verify record is.
 
-The checks below are this repository's actual commands (there is no CI workflow and no
-Makefile here to inherit them from) — see `AGENTS.md` for where each one came from. All of
+The checks below are this repository's actual commands (CI runs the same ones; there is no
+Makefile here) — see `AGENTS.md` for where each one came from. All of
 it is configured in `.claude/harness/config.json`; nothing else (in particular not the
 legacy `.claude/docs/routing.yaml`) is read by the harness.
 
@@ -79,8 +79,9 @@ Recorded here because a check that is green for the wrong reason is worse than a
   `package:flutter/material.dart` in favour of `package:material_ui`, which needs Flutter
   ≥3.47 — above this package's `>=3.44.0` floor. So each of those imports carries a
   documented `// ignore: deprecated_member_use` (PR #16) instead of moving.
-- **`test` is green**: 79 tests across 15 files under `test/`.
-- **`publish_dry_run` passed** for the 0.5.0 release.
+- **`test` is green**: 270 tests at the 0.9.0 release.
+- **CI** (`.github/workflows/ci.yml`) runs every check on each PR, and the tests again on the
+  3.44 floor with downgraded dependencies.
 
 ## Result semantics
 

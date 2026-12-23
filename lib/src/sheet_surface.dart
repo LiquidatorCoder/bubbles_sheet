@@ -1,9 +1,18 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:bubbles_sheet/src/pinned_bottom_bar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
+
+/// How tall the sheet is on screen.
+///
+/// The offset is floored at the lowest detent, so a swipe-to-dismiss drag below
+/// it slides the surface down at its resting height instead of squashing it.
+@internal
+double bubblesVisibleHeight(SheetMetrics metrics) =>
+    (metrics.offset > metrics.minOffset ? metrics.offset : metrics.minOffset) - metrics.viewportPadding.bottom;
 
 /// Where the sheet surface ends and how its corners are rounded, resolved from
 /// the live [SheetController] metrics at paint time.
@@ -30,7 +39,7 @@ class BubblesSurfaceGeometry {
     required this.inset,
     this.squareWhenParkedAtMax = false,
     this.squareWhenFlush = false,
-    this.spansViewport = false,
+    this.cutsInset = false,
   });
 
   final SheetController controller;
@@ -41,23 +50,25 @@ class BubblesSurfaceGeometry {
   final double deviceRadius;
   final double inset;
 
-  /// Square the bottom corners while the sheet is parked at its highest detent.
-  /// Only valid when that detent is flush with the device edge (a `large`
+  /// Square the bottom corners while the sheet is parked flush at its highest
+  /// detent. Only valid when that detent is flush with the device edge (a `large`
   /// detent); a fit-only sheet is "at max" while still floating.
   final bool squareWhenParkedAtMax;
 
   /// Square the bottom corners once [flushAnim] has reached the flush end.
   final bool squareWhenFlush;
 
-  /// The sheet's box is as wide as the screen, and the floating inset is cut from
-  /// the painted surface instead of from the box. The content then keeps its
-  /// width while the inset moves.
-  final bool spansViewport;
+  /// The sheet's box reaches past the floating surface by [inset] on each side,
+  /// and the inset is cut from the painted surface instead of from the box. The
+  /// content then keeps its width while the inset moves.
+  final bool cutsInset;
 
   double _bottomRadius() {
     final m = controller.metrics;
     final atMax = m != null && m.offset >= m.maxOffset - 0.5;
-    if ((squareWhenParkedAtMax && atMax) || (squareWhenFlush && flushAnim.value >= 0.99)) {
+    // Parked at large is not enough on its own: a keyboard leaves the sheet
+    // floating there, and a floating sheet keeps its corners.
+    if (flushAnim.value >= 0.99 && ((squareWhenParkedAtMax && atMax) || squareWhenFlush)) {
       return 0;
     }
     // Floating end: concentric with the bezel (`deviceRadius - inset`), but
@@ -67,23 +78,19 @@ class BubblesSurfaceGeometry {
     return lerpDouble(floating, deviceRadius, flushAnim.value)!;
   }
 
-  /// The visible height of a sheet box [boxHeight] tall.
-  ///
-  /// The offset is floored at the lowest detent, so a swipe-to-dismiss drag
-  /// below it slides the surface down at its resting height instead of
-  /// squashing it. With no metrics yet (before first layout) the whole box.
+  /// The visible height of a sheet box [boxHeight] tall; the whole box with no
+  /// metrics yet (before first layout).
   double visibleHeight(double boxHeight) {
     final m = controller.metrics;
     if (m == null) return boxHeight;
-    final offset = m.offset > m.minOffset ? m.offset : m.minOffset;
-    return (offset - m.viewportPadding.bottom).clamp(0.0, boxHeight);
+    return bubblesVisibleHeight(m).clamp(0.0, boxHeight);
   }
 
   RRect resolve(Size size) {
     final bottom = Radius.circular(_bottomRadius());
     final top = Radius.circular(topRadius);
     // A window narrower than its two insets has no surface left, not an inverted one.
-    final side = spansViewport ? math.min(lerpDouble(inset, 0, flushAnim.value)!, size.width / 2) : 0.0;
+    final side = cutsInset ? math.min(lerpDouble(inset, 0, flushAnim.value)!, size.width / 2) : 0.0;
     return RRect.fromLTRBAndCorners(
       side,
       0,
@@ -104,7 +111,7 @@ class BubblesSurfaceGeometry {
       inset != other.inset ||
       squareWhenParkedAtMax != other.squareWhenParkedAtMax ||
       squareWhenFlush != other.squareWhenFlush ||
-      spansViewport != other.spansViewport;
+      cutsInset != other.cutsInset;
 }
 
 /// One stable [Listenable] for a surface's painter and clipper, fed by the
@@ -137,7 +144,7 @@ class BubblesSurfaceRepaint extends ChangeNotifier {
 }
 
 /// The sheet surface: fill and shadow painted, and the child clipped (and
-/// hit-tested), to the geometry's visible rounded rect.
+/// hit-tested), to the geometry's visible rounded shape.
 ///
 /// Repainting is driven by [repaint] — the sheet's offset, the flush animation —
 /// not by rebuilding this widget, so a drag costs a paint and a reclip per
@@ -167,7 +174,11 @@ class BubblesSheetSurfaceBox extends StatelessWidget {
         clipper: _SurfaceClipper(geometry: geometry, reclip: repaint),
         // The whole visible surface takes touches, also where nothing is laid
         // out on it. Touches outside it are up to the painter.
-        child: Listener(behavior: HitTestBehavior.opaque, child: child),
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          // A drag repaints the surface every frame; the body need not be.
+          child: RepaintBoundary(child: BubblesPinnedBarHost(child: child)),
+        ),
       ),
     );
   }
@@ -190,10 +201,10 @@ class _SurfacePainter extends CustomPainter {
     canvas.drawRRect(rrect, Paint()..color = color);
   }
 
-  /// A painter takes touches over its whole box by default. A box that spans the
-  /// viewport is wider than the surface, and its side margins are the barrier's.
+  /// A painter takes touches over its whole box by default. A box that is wider
+  /// than the surface leaves its side margins to the barrier.
   @override
-  bool? hitTest(Offset position) => geometry.spansViewport ? false : null;
+  bool? hitTest(Offset position) => geometry.cutsInset ? false : null;
 
   @override
   bool shouldRepaint(_SurfacePainter old) =>

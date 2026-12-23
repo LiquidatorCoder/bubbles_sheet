@@ -54,11 +54,14 @@ abstract final class BubblesDeviceCornerRadius {
       final ratio = view.devicePixelRatio;
       // dart:ui reports these in physical pixels; a 3x device would otherwise
       // get a radius three times too large.
-      if (ratio > 0) return math.max(native.bottomLeft, native.bottomRight) / ratio;
+      if (ratio > 0) return math.max(_sane(native.bottomLeft), _sane(native.bottomRight)) / ratio;
     }
     ensureResolved();
     return _resolved.value ?? 0;
   }
+
+  /// A source can report nonsense on an unusual display; that reads as square.
+  static double _sane(double radius) => radius.isFinite && radius > 0 ? radius : 0;
 
   /// Starts the platform-channel lookup if it hasn't run yet.
   ///
@@ -73,7 +76,7 @@ abstract final class BubblesDeviceCornerRadius {
     try {
       final radii = await ScreenCornerRadius.get();
       if (radii != null) {
-        _resolved.value = math.max(radii.bottomLeft, radii.bottomRight);
+        _resolved.value = math.max(_sane(radii.bottomLeft), _sane(radii.bottomRight));
       }
     } on Object {
       // A platform with no implementation, or an OS that renamed the property

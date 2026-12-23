@@ -1,13 +1,15 @@
-import 'dart:ui';
+import 'dart:math' as math;
 
 import 'package:bubbles_sheet/src/bubbles_sheet_actions.dart';
 import 'package:bubbles_sheet/src/bubbles_sheet_theme.dart';
-import 'package:bubbles_sheet/src/device_corner_radius.dart';
 import 'package:bubbles_sheet/src/flush_offset.dart';
+import 'package:bubbles_sheet/src/pinned_bottom_bar.dart';
+import 'package:bubbles_sheet/src/pressable.dart';
 import 'package:bubbles_sheet/src/scroll_overdrag_settle.dart';
+import 'package:bubbles_sheet/src/sheet_accessibility.dart';
 import 'package:bubbles_sheet/src/sheet_physics.dart';
 import 'package:bubbles_sheet/src/sheet_route.dart';
-import 'package:bubbles_sheet/src/sheet_surface.dart';
+import 'package:bubbles_sheet/src/sheet_viewport.dart';
 import 'package:flutter/foundation.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
@@ -157,6 +159,7 @@ class _SheetOptions {
 /// - [dark] swaps the sheet chrome (surface, title, drag handle, close button)
 ///   to `BubblesSheetThemeData.dark`. It is an explicit choice, not a read of
 ///   the ambient brightness. Body content is responsible for its own colours.
+/// - [routeSettings] names the sheet's route for observers and analytics.
 Future<T?> showBubblesSheet<T extends Object?>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -176,6 +179,7 @@ Future<T?> showBubblesSheet<T extends Object?>(
   Widget? footer,
   bool useRootNavigator = true,
   bool dark = false,
+  RouteSettings? routeSettings,
 }) {
   final options = _SheetOptions(
     builder: builder,
@@ -197,7 +201,8 @@ Future<T?> showBubblesSheet<T extends Object?>(
   )..debugAssertValid();
   BubblesSheetThemeData.of(context).haptics.onPresent?.call();
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
-  return navigator.push<T>(_buildSheetRoute<T>(options));
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  return navigator.push<T>(_buildSheetRoute<T>(options, themes: themes, settings: routeSettings));
 }
 
 /// A [Page] that shows the same sheet as [showBubblesSheet], for a
@@ -347,7 +352,12 @@ void _firePresentHaptic(BuildContext navigatorContext) {
   theme.haptics.onPresent?.call();
 }
 
-BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, {BubblesSheetPage<T>? page}) {
+BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(
+  _SheetOptions options, {
+  BubblesSheetPage<T>? page,
+  CapturedThemes? themes,
+  RouteSettings? settings,
+}) {
   // Fixed for the route's life: see BubblesSheetPage's docs for why.
   final detents = options.detents;
   final initial = options.initialDetent ?? detents.first;
@@ -391,7 +401,7 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
   }
 
   Widget viewportBuilder(BuildContext ctx, Widget child) =>
-      _BubblesSheetViewport(controller: controller, hasFit: hasFit, child: child);
+      BubblesViewport(controller: controller, cutsInset: hasFit, child: child);
 
   if (page == null) {
     return route = BubblesSheetRoute<T>(
@@ -399,6 +409,8 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
       // [BubblesSheetRoute] for why that, and not the route's future, is the
       // moment it is safe to.
       controller: controller,
+      settings: settings,
+      themes: themes,
       // Stronger barrier than the Cupertino route default since there's no
       // parent-recede effect to do the visual layering.
       barrierColor: options.barrierColor,
@@ -414,114 +426,6 @@ BubblesSheetRoute<T> _buildSheetRoute<T extends Object?>(_SheetOptions options, 
     viewportBuilder: viewportBuilder,
     builder: builder,
   );
-}
-
-/// The modal route's viewport chrome: floats the sheet on its inset, lerps to
-/// flush as it nears the large detent, and lifts the whole sheet above the
-/// software keyboard and, on Android, the navigation bar (that part of the lift
-/// gives way as the sheet goes flush).
-///
-/// A sheet with a `fit` detent ([hasFit]) takes its height from its content, so
-/// its content keeps one width: the viewport spans the screen, the surface cuts
-/// the side inset from what it paints, and the content is laid out at the
-/// floating width throughout. If the width followed the inset, every frame of a
-/// height animation in the content would lay it out at a new width, and
-/// `AnimatedSize` restarts whenever its child's size changes.
-///
-/// The [BubblesFlush] is created ONCE in `initState` — never
-/// inside the build closure. The viewport rebuilds whenever the keyboard inset
-/// changes, and the flush has to remember past layouts across rebuilds.
-class _BubblesSheetViewport extends StatefulWidget {
-  const _BubblesSheetViewport({required this.controller, required this.hasFit, required this.child});
-
-  final SheetController controller;
-  final bool hasFit;
-  final Widget child;
-
-  @override
-  State<_BubblesSheetViewport> createState() => _BubblesSheetViewportState();
-}
-
-class _BubblesSheetViewportState extends State<_BubblesSheetViewport> {
-  late final BubblesFlush _flush;
-  Object? _geometry;
-  Object? _insets;
-
-  @override
-  void initState() {
-    super.initState();
-    _flush = BubblesFlush(widget.controller);
-  }
-
-  @override
-  void dispose() {
-    _flush.dispose();
-    super.dispose();
-  }
-
-  /// The flush is otherwise only re-evaluated when the sheet's offset changes.
-  /// A new [geometry] also drops the pin; [insets] move on their own, as when
-  /// the keyboard slides.
-  void _syncEnvironment(Object geometry, Object insets) {
-    final resized = _geometry != null && _geometry != geometry;
-    final moved = _insets != null && _insets != insets;
-    if (moved) _flush.insetsChanged();
-    if (resized || moved) _flush.scheduleSync(resetPin: resized);
-    _geometry = geometry;
-    _insets = insets;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final metrics = BubblesSheetThemeData.of(context).metrics;
-    final view = MediaQuery.viewPaddingOf(context);
-    // Lift the whole floating sheet above the software keyboard (and, on Android,
-    // the navigation bar) so its content (fields, CTA) stays reachable. The bar's
-    // share of the lift fades out as the sheet goes flush, so a large sheet
-    // reaches the screen's bottom edge; the chrome pads its content by what the
-    // lift gives up. BubblesFlush absorbs the lift, so it never triggers
-    // the edge-flush.
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final navigationBar = bubblesNavigationBarInset(context);
-    _flush.navigationBar = navigationBar;
-    // Float at the configured inset everywhere; lerp to flush as the sheet
-    // approaches the large detent so it kisses the device edges.
-    return BubblesFlushScope(
-      controller: widget.controller,
-      flush: _flush,
-      child: Listener(
-        onPointerDown: (_) => _flush.pointerDown(),
-        onPointerUp: (_) => _flush.pointerUp(),
-        onPointerCancel: (_) => _flush.pointerUp(),
-        child: LayoutBuilder(
-          builder: (_, constraints) {
-            _syncEnvironment(
-              (constraints.biggest, metrics.inset, metrics.topInset),
-              (view.top, keyboard, navigationBar),
-            );
-            return ValueListenableBuilder<double>(
-              valueListenable: _flush,
-              builder: (_, flush, _) {
-                _flush.didApply(flush);
-                final inset = lerpDouble(metrics.inset, 0, flush)!;
-                final side = widget.hasFit ? 0.0 : inset;
-                return Padding(
-                  padding: EdgeInsets.fromLTRB(side, 0, side, inset),
-                  child: SheetViewport(
-                    padding: EdgeInsets.only(
-                      top: view.top + metrics.topInset,
-                      bottom: bubblesSheetBottomLift(keyboard: keyboard, navigationBar: navigationBar, flush: flush),
-                    ),
-                    child: widget.child,
-                  ),
-                );
-              },
-            );
-          },
-        ),
-      ),
-    );
-  }
 }
 
 class _BubblesSheet extends StatefulWidget {
@@ -662,6 +566,7 @@ class _BubblesSheetState extends State<_BubblesSheet> {
           hasLarge: widget.hasLarge,
           hasFit: widget.hasFit,
           dark: widget.dark,
+          titled: widget.title != null,
           child: child,
         ),
       ),
@@ -675,21 +580,13 @@ class _BubblesSheetState extends State<_BubblesSheet> {
   }
 }
 
-/// Renders the sheet background, shadow, and concentric corners. Bottom radius
-/// lerps from `max(deviceCornerRadius - inset, topRadius)` (floating; on a
-/// square or unknown display the bottom mirrors the top) to
-/// `deviceCornerRadius` (flush) as the sheet approaches the large detent — then
-/// snaps to 0 once the sheet is parked at the large (flush) detent, since the
-/// device's own screen corner curve takes over the clipping at that point.
-/// The snap is gated on [hasLarge]: a fit-only (or medium-only) sheet is parked
-/// at its max detent from the moment it opens yet still floats above the device
-/// edge, so it must keep its rounded floating corners rather than squaring off.
-class _BubblesSheetSurface extends StatefulWidget {
+class _BubblesSheetSurface extends StatelessWidget {
   const _BubblesSheetSurface({
     required this.controller,
     required this.hasLarge,
     required this.hasFit,
     required this.dark,
+    required this.titled,
     required this.child,
   });
 
@@ -697,69 +594,35 @@ class _BubblesSheetSurface extends StatefulWidget {
   final bool hasLarge;
   final bool hasFit;
   final bool dark;
+  final bool titled;
   final Widget child;
 
   @override
-  State<_BubblesSheetSurface> createState() => _BubblesSheetSurfaceState();
-}
-
-class _BubblesSheetSurfaceState extends State<_BubblesSheetSurface> {
-  late final Animation<double> _flushAnim;
-  // Built once, never per build: SheetDecorationBuilder
-  // rebuilds this surface on every layout tick, and every new painter re-subscribes
-  // to its repaint listenable (see BubblesSurfaceRepaint).
-  BubblesSurfaceRepaint? _repaint;
-
-  @override
-  void initState() {
-    super.initState();
-    // BubblesDeviceCornerRadius resolves over a platform channel, so a sheet
-    // opened before that lands would paint square corners and never revisit
-    // them. The radius is an input to the geometry, not something read at paint
-    // time, so its arrival rebuilds this surface once.
-    BubblesDeviceCornerRadius.listenable.addListener(_onDeviceRadius);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_repaint != null) return;
-    _flushAnim = Animation.fromValueListenable(BubblesFlushScope.maybeOf(context, widget.controller)!);
-    _repaint = BubblesSurfaceRepaint([_flushAnim, widget.controller]);
-  }
-
-  @override
-  void dispose() {
-    BubblesDeviceCornerRadius.listenable.removeListener(_onDeviceRadius);
-    _repaint?.dispose();
-    super.dispose();
-  }
-
-  void _onDeviceRadius() => setState(() {});
-
-  @override
   Widget build(BuildContext context) {
-    final theme = BubblesSheetThemeData.of(context);
-    final palette = theme.paletteFor(dark: widget.dark);
-    return BubblesSheetSurfaceBox(
-      geometry: BubblesSurfaceGeometry(
-        controller: widget.controller,
-        flushAnim: _flushAnim,
-        topRadius: theme.metrics.topRadius,
-        deviceRadius: theme.metrics.resolveDeviceCornerRadius(context),
-        inset: theme.metrics.inset,
+    // With a title the header names the route; without one this does, the way
+    // Material's BottomSheet does. Here rather than around the content: a
+    // screen reader only finds the pinned bar inside nodes that span it.
+    return Semantics(
+      namesRoute: !titled,
+      label: titled ? null : _routeLabel(context),
+      explicitChildNodes: !titled,
+      child: BubblesSurface(
+        controller: controller,
+        dark: dark,
         // Only square the bottom corners once the sheet is flush against the
         // device edge — i.e. parked at the large detent. A fit-only sheet is
         // "at max" while still floating, so it keeps its rounded corners.
-        squareWhenParkedAtMax: widget.hasLarge,
-        spansViewport: widget.hasFit,
+        squareWhenParkedAtMax: hasLarge,
+        cutsInset: hasFit,
+        child: child,
       ),
-      repaint: _repaint!,
-      color: palette.surface,
-      shadows: palette.surfaceShadow,
-      child: widget.child,
     );
   }
+
+  String _routeLabel(BuildContext context) => switch (Theme.of(context).platform) {
+    TargetPlatform.iOS || TargetPlatform.macOS => '',
+    _ => bubblesLocalizations(context)?.dialogLabel ?? 'Dialog',
+  };
 }
 
 class _BubblesSheetChrome extends StatelessWidget {
@@ -796,7 +659,8 @@ class _BubblesSheetChrome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ctaListenable = primaryCtaListenable;
-    final cta = primaryCtaBuilder?.call(context) ?? primaryCta;
+    // With a listenable, the CTA slot is the one that calls the builder.
+    final cta = ctaListenable != null ? null : primaryCtaBuilder?.call(context) ?? primaryCta;
     final hasCta = cta != null || ctaListenable != null;
 
     final bottomBar = (hasCta || footer != null)
@@ -827,8 +691,11 @@ class _BubblesSheetChrome extends StatelessWidget {
           dark: dark,
           theme: BubblesSheetThemeData.of(context),
         ),
-        bottomBar: bottomBar,
-        body: Material(type: MaterialType.transparency, child: body),
+        bottomBar: bottomBar == null ? null : BubblesPinnedBar(controller: controller, child: bottomBar),
+        // The scaffold repaints as its bars track the offset; the body need not.
+        body: RepaintBoundary(
+          child: Material(type: MaterialType.transparency, child: body),
+        ),
       ),
     );
   }
@@ -895,7 +762,7 @@ class _BottomChrome extends StatelessWidget {
           children: [
             if (cta != null || ctaListenable != null)
               _PrimaryCtaSlot(
-                cta: cta ?? const BubblesSheetCta(title: '', onTap: null),
+                cta: cta,
                 listenable: ctaListenable,
                 builder: ctaBuilder,
               ),
@@ -910,24 +777,24 @@ class _BottomChrome extends StatelessWidget {
 class _PrimaryCtaSlot extends StatelessWidget {
   const _PrimaryCtaSlot({required this.cta, required this.listenable, required this.builder});
 
-  final BubblesSheetCta cta;
+  /// The fixed CTA; null when [listenable] drives it.
+  final BubblesSheetCta? cta;
   final Listenable? listenable;
   final BubblesSheetCtaBuilder? builder;
 
   @override
   Widget build(BuildContext context) {
     final theme = BubblesSheetThemeData.of(context);
-    return Padding(
-      padding: theme.metrics.ctaPadding,
-      child: listenable == null
-          ? theme.ctaBuilder(context, cta)
-          : AnimatedBuilder(
-              animation: listenable!,
-              builder: (context, _) {
-                final current = builder?.call(context);
-                return current == null ? const SizedBox.shrink() : theme.ctaBuilder(context, current);
-              },
-            ),
+    Widget padded(BuildContext context, BubblesSheetCta cta) =>
+        Padding(padding: theme.metrics.ctaPadding, child: theme.ctaBuilder(context, cta));
+    final listenable = this.listenable;
+    if (listenable == null) return padded(context, cta!);
+    return AnimatedBuilder(
+      animation: listenable,
+      builder: (context, _) {
+        final current = builder?.call(context);
+        return current == null ? const SizedBox.shrink() : padded(context, current);
+      },
     );
   }
 }
@@ -976,23 +843,27 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
     if (!showAnything) return const SizedBox(height: 16);
     final slotWidth = metrics.headerSlotWidth;
 
+    final textScaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: kBubblesMaxHeaderTextScale);
+
     return Material(
       type: MaterialType.transparency,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 4),
-            child: showDragHandle
-                ? _DragHandle(
-                    size: metrics.dragHandleSize,
-                    color: palette.dragHandle,
-                    controller: controller,
-                    detentOffsets: detentOffsets,
-                    onDismiss: swipeDismissible ? () => _onClose(context) : null,
-                  )
-                : SizedBox.fromSize(size: metrics.dragHandleSize),
-          ),
+          if (showDragHandle)
+            _DragHandle(
+              size: metrics.dragHandleSize,
+              color: palette.dragHandle,
+              labels: theme.labels,
+              controller: controller,
+              detentOffsets: detentOffsets,
+              onDismiss: swipeDismissible ? () => _onClose(context) : null,
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 4),
+              child: SizedBox.fromSize(size: metrics.dragHandleSize),
+            ),
           if (hasHeaderRow)
             Padding(
               padding: metrics.headerPadding,
@@ -1001,56 +872,65 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
                 // NavigationToolbar rather than a three-slot Row: it keeps the
                 // title centered on the row itself, so a wide trailing label
                 // never drags the title off-center against the close slot.
-                child: NavigationToolbar(
-                  middleSpacing: 8,
-                  leading: SizedBox(
-                    width: slotWidth,
-                    child: showCloseButton
-                        ? theme.closeBuilder(
-                            context,
-                            BubblesSheetClose(
-                              icon: theme.closeIcon,
-                              onPressed: () => _onClose(context),
-                              palette: palette,
-                              size: metrics.closeButtonSize,
-                            ),
-                          )
-                        : null,
-                  ),
-                  middle: hasTitle
-                      ? Text(
-                          title!,
-                          textAlign: TextAlign.center,
-                          style: theme.titleStyle.copyWith(color: palette.title),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        )
-                      : null,
-                  trailing: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: slotWidth),
-                    child: action == null
-                        ? const SizedBox.shrink()
-                        : action.icon != null
-                        ? SizedBox(
-                            width: slotWidth,
-                            height: metrics.headerRowHeight,
-                            child: theme.actionIconBuilder(
+                child: LayoutBuilder(
+                  builder: (context, row) => NavigationToolbar(
+                    middleSpacing: 8,
+                    leading: SizedBox(
+                      width: slotWidth,
+                      child: showCloseButton
+                          ? theme.closeBuilder(
                               context,
-                              BubblesSheetActionIcon(
-                                icon: action.icon!,
-                                label: action.label,
-                                onPressed: action.enabled ? action.onTap : null,
+                              BubblesSheetClose(
+                                icon: theme.closeIcon,
+                                onPressed: () => _onClose(context),
                                 palette: palette,
                                 size: metrics.closeButtonSize,
                               ),
+                            )
+                          : null,
+                    ),
+                    middle: hasTitle
+                        ? Semantics(
+                            header: true,
+                            namesRoute: true,
+                            child: Text(
+                              title!,
+                              textAlign: TextAlign.center,
+                              style: theme.titleStyle.copyWith(color: palette.title),
+                              textScaler: textScaler,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           )
-                        : _TrailingAction(
-                            action: action,
-                            palette: palette,
-                            style: theme.actionStyle,
-                            height: metrics.headerRowHeight,
-                          ),
+                        : null,
+                    trailing: ConstrainedBox(
+                      // A third of the row at most, so the title keeps room.
+                      constraints: BoxConstraints(minWidth: slotWidth, maxWidth: math.max(slotWidth, row.maxWidth / 3)),
+                      child: action == null
+                          ? const SizedBox.shrink()
+                          : action.icon != null
+                          ? SizedBox(
+                              width: slotWidth,
+                              height: metrics.headerRowHeight,
+                              child: theme.actionIconBuilder(
+                                context,
+                                BubblesSheetActionIcon(
+                                  icon: action.icon!,
+                                  label: action.label,
+                                  onPressed: action.enabled ? action.onTap : null,
+                                  palette: palette,
+                                  size: metrics.closeButtonSize,
+                                ),
+                              ),
+                            )
+                          : _TrailingAction(
+                              action: action,
+                              palette: palette,
+                              style: theme.actionStyle,
+                              textScaler: textScaler,
+                              height: metrics.headerRowHeight,
+                            ),
+                    ),
                   ),
                 ),
               ),
@@ -1066,18 +946,21 @@ class _Header extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// The sheet's grabber, as assistive tech sees it.
+/// The sheet's grabber.
 ///
-/// A sighted user drags the pill between detents; a screen-reader user gets the
-/// same through the adjustable actions (iOS's own grabber behaves this way):
-/// increase animates to the next larger detent, decrease to the next smaller.
-/// An action is only offered when there is somewhere to go, so a sheet at its
-/// largest detent never announces "increase". Dismiss is offered only when a
-/// swipe would actually dismiss the sheet - a locked sheet must not claim it.
-class _DragHandle extends StatelessWidget {
+/// A sighted user drags the pill between detents, or taps the strip around it to
+/// step to the next larger one, and from the largest back to the smallest, as on
+/// iOS. A screen-reader user gets the same through the tap and adjustable
+/// actions: increase animates to the next larger detent, decrease to the next
+/// smaller. An action is only offered when there is somewhere to go, so a sheet
+/// at its largest detent never announces "increase". Dismiss is offered only
+/// when a swipe would actually dismiss the sheet - a locked sheet must not
+/// claim it.
+class _DragHandle extends StatefulWidget {
   const _DragHandle({
     required this.size,
     required this.color,
+    required this.labels,
     required this.controller,
     required this.detentOffsets,
     required this.onDismiss,
@@ -1085,21 +968,59 @@ class _DragHandle extends StatelessWidget {
 
   final Size size;
   final Color color;
+  final BubblesSheetLabels labels;
   final SheetController controller;
   final List<SheetOffset> detentOffsets;
   final VoidCallback? onDismiss;
 
+  @override
+  State<_DragHandle> createState() => _DragHandleState();
+}
+
+/// The detents around the sheet's position: the nearest larger and smaller, and
+/// the smallest of all. Null where there is none.
+typedef _Neighbours = ({SheetOffset? larger, SheetOffset? smaller, SheetOffset? smallest});
+
+class _DragHandleState extends State<_DragHandle> {
   // Same feel as the sheet's own snap: a short ease-out, no overshoot.
   static const Duration _stepDuration = Duration(milliseconds: 300);
   static const Curve _stepCurve = Curves.easeOutCubic;
 
-  /// The detent offsets strictly above and below the sheet's current position,
-  /// resolved against the live metrics (fit tracks the content height), as
-  /// (nearest larger, nearest smaller). Either is null at the ends.
-  (SheetOffset?, SheetOffset?) _neighbours() {
-    final metrics = controller.metrics;
-    if (metrics == null) return (null, null);
-    final stops = [for (final o in detentOffsets) (o, o.resolve(metrics))]..sort((a, b) => a.$2.compareTo(b.$2));
+  late _Neighbours _neighbours = _resolve();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onOffset);
+  }
+
+  @override
+  void didUpdateWidget(_DragHandle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller.removeListener(_onOffset);
+      widget.controller.addListener(_onOffset);
+    }
+    _neighbours = _resolve();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onOffset);
+    super.dispose();
+  }
+
+  // The offset moves every frame of a drag; what the grabber offers rarely does.
+  void _onOffset() {
+    final next = _resolve();
+    if (next != _neighbours) setState(() => _neighbours = next);
+  }
+
+  /// Resolved against the live metrics, as fit tracks the content height.
+  _Neighbours _resolve() {
+    final metrics = widget.controller.metrics;
+    if (metrics == null) return (larger: null, smaller: null, smallest: null);
+    final stops = [for (final o in widget.detentOffsets) (o, o.resolve(metrics))]..sort((a, b) => a.$2.compareTo(b.$2));
     SheetOffset? larger;
     SheetOffset? smaller;
     for (final (offset, px) in stops) {
@@ -1109,36 +1030,48 @@ class _DragHandle extends StatelessWidget {
         smaller = offset;
       }
     }
-    return (larger, smaller);
+    return (larger: larger, smaller: smaller, smallest: smaller == null ? null : stops.first.$1);
   }
 
-  void _step(SheetOffset? to) {
-    if (to == null) return;
-    controller.animateTo(to, duration: _stepDuration, curve: _stepCurve);
+  void _step(SheetOffset to) {
+    widget.controller.animateTo(to, duration: _stepDuration, curve: _stepCurve);
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final (larger, smaller) = _neighbours();
-        final canResize = larger != null || smaller != null;
-        return Semantics(
-          label: 'Sheet grabber',
-          hint: canResize ? 'Swipe up or down to change the sheet height' : null,
-          button: true,
-          container: true,
-          onIncrease: larger == null ? null : () => _step(larger),
-          onDecrease: smaller == null ? null : () => _step(smaller),
-          onDismiss: onDismiss,
-          child: Container(
-            width: size.width,
-            height: size.height,
-            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(size.height / 2)),
+    final (:larger, :smaller, :smallest) = _neighbours;
+    final next = larger ?? smallest;
+    final onTap = next == null ? null : () => _step(next);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 4),
+        child: Center(
+          heightFactor: 1,
+          child: Semantics(
+            label: widget.labels.grabber ?? 'Sheet grabber',
+            hint: larger != null || smaller != null
+                ? widget.labels.grabberHint ?? 'Swipe up or down to change the sheet height'
+                : null,
+            button: true,
+            container: true,
+            onTap: onTap,
+            onIncrease: larger == null ? null : () => _step(larger),
+            onDecrease: smaller == null ? null : () => _step(smaller),
+            onDismiss: widget.onDismiss,
+            child: Container(
+              width: widget.size.width,
+              height: widget.size.height,
+              decoration: BoxDecoration(
+                color: widget.color,
+                borderRadius: BorderRadius.circular(widget.size.height / 2),
+              ),
+            ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -1148,39 +1081,46 @@ class _TrailingAction extends StatelessWidget {
     required this.action,
     required this.palette,
     required this.style,
+    required this.textScaler,
     required this.height,
   });
 
   final BubblesSheetAction action;
   final BubblesSheetPalette palette;
   final TextStyle style;
+  final TextScaler textScaler;
   final double height;
 
   @override
   Widget build(BuildContext context) {
     final enabled = action.enabled && action.onTap != null;
     return Semantics(
+      container: true,
       button: true,
       enabled: enabled,
       label: action.label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: BubblesPressable(
         onTap: enabled ? action.onTap : null,
+        focusColor: palette.action,
+        shape: const StadiumBorder(),
+        pressedOpacity: 0.6,
         // Align with a widthFactor, not a Container with an alignment: under
         // NavigationToolbar's loose constraints an aligned Container expands to
         // the full toolbar width, which pushes the centered title off the row.
-        child: SizedBox(
+        layout: (visual) => SizedBox(
           height: height,
-          child: Align(
-            alignment: Alignment.centerRight,
-            widthFactor: 1,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 8, right: 4),
-              child: Text(
-                action.label,
-                style: style.copyWith(color: enabled ? palette.action : palette.disabledAction),
-                maxLines: 1,
-              ),
+          child: Align(alignment: AlignmentDirectional.centerEnd, widthFactor: 1, child: visual),
+        ),
+        builder: (context, _) => Padding(
+          padding: const EdgeInsetsDirectional.only(start: 8, end: 4),
+          // The Semantics above already names the button.
+          child: ExcludeSemantics(
+            child: Text(
+              action.label,
+              style: style.copyWith(color: enabled ? palette.action : palette.disabledAction),
+              textScaler: textScaler,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ),

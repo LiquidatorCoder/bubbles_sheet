@@ -1,4 +1,4 @@
-## 0.9.0
+## 0.10.0
 
 - Content that animates its own height inside a `fit` sheet finishes on time.
   Once a sheet is taller than about 60% of the screen, its floating inset
@@ -16,6 +16,73 @@
   rounded corners of a `fit` sheet now reaches the barrier, like one in the
   margin beside it. Sheets without a `fit` detent and paged sheets are
   unchanged.
+
+## 0.9.0
+
+Nothing here changes a call you already make: every addition is optional.
+
+**Fixed**
+
+- Android's back button steps back through a paged sheet. It used to close the
+  whole sheet from any page, losing the steps already filled in. The barrier, a
+  swipe and the header's close button still close the sheet from every page,
+  and a page's own `PopScope` is respected.
+- A sheet at `large` keeps its rounded corners while the keyboard is up. It
+  floats above the keyboard there, but was drawn with the square bottom
+  corners of a sheet resting on the screen edge.
+- Long labels fit. A long CTA title ran off both ends of the pill, and a long
+  trailing action squeezed the sheet's title down to nothing. The CTA now wraps
+  to two lines and grows with large text; the trailing action is cut short.
+  Header text stops growing where it would no longer fit its row.
+- A paged sheet whose first page is narrower than the sheet no longer fails an
+  assertion when it opens.
+- A sheet opened under a local `Theme` uses that theme, as `showDialog` does.
+  Before, only the present haptic did.
+- A `primaryCtaBuilder` that returns null leaves no gap where the button was.
+
+**Accessibility**
+
+- Screen readers treat a sheet as a screen of its own and announce its title
+  when it opens. The CTA and the trailing action are read once instead of
+  twice, the paged sheet's back button has a name, and its grabber works like
+  the modal sheet's. Close, back and barrier labels follow the app's language;
+  the new `BubblesSheetLabels` sets the rest.
+- The close button, header actions and CTA can be reached and pressed from a
+  hardware keyboard.
+- On Flutter 3.44 a screen reader's focus boxes line up with the sheet once it
+  has opened. They could stay where the opening animation had last put them.
+- With Reduce Motion on, a sheet fades in and out in place. A sheet you drag
+  still follows your finger.
+
+**Look and motion**
+
+- The CTA and footer stay at the bottom of the sheet when a short one is pulled
+  up to `large`. They used to stop under the body, halfway up an empty sheet.
+- Buttons respond to touch: they give slightly under the finger and ease back.
+- Tapping the grabber moves to the next detent, and from the largest back to
+  the smallest, as on iOS. The default grabber colours are easier to see.
+- The close, back and icon-action glyphs are larger inside the same circles, a
+  disabled CTA's label is darker, and a dark sheet has a hairline edge so it
+  stands out from a dark screen.
+- A paged sheet changes height on the same curve as its pages slide on, so the
+  two move as one.
+
+**New**
+
+- `BubblesSheetMetrics.maxWidth` centres a sheet at a fixed width on tablets
+  and in landscape. It then stays a floating card at every detent. The default
+  is unchanged: a sheet fills the width.
+- `showBubblesPagedSheet(dark: true)`.
+- `routeSettings` on `showBubblesSheet` and `showBubblesPagedSheet`, so a
+  navigator observer can tell one sheet from another.
+- `BubblesSheetHaptics.copyWith`.
+
+**Performance**
+
+- Dragging a sheet no longer repaints its body, only the surface behind it, and
+  the grabber no longer rebuilds on every frame of a drag.
+
+The example app is rebuilt around realistic sheets, in light and dark.
 
 ## 0.8.2
 

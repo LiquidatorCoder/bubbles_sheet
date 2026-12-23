@@ -75,6 +75,10 @@ class BubblesFlush extends ValueNotifier<double> {
 
   /// The Android navigation bar's height, as the viewport last read it.
   double navigationBar = 0;
+
+  /// Set by the viewport while the sheet is narrower than the screen: it has no
+  /// edges to kiss, so the flush is held at 0.
+  bool floating = false;
   double _laidOutFlush = 0;
 
   /// The chain of layouts our own flush steps have led through.
@@ -150,6 +154,10 @@ class BubblesFlush extends ValueNotifier<double> {
   /// [follow] that is only applied if this layout closes a loop.
   double? _update({bool follow = true}) {
     if (_disposed) return null;
+    if (floating) {
+      _clearPin();
+      return value = 0;
+    }
     final metrics = _controller.metrics;
     if (metrics == null) return null;
     final viewportHeight = metrics.viewportSize.height;
