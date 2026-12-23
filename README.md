@@ -54,8 +54,12 @@ await showBubblesSheet<int>(
     onTap: () => Navigator.of(context).pop(pending.value),
   ),
   builder: (_) => SlippagePicker(onChanged: (v) => pending.value = v),
-).whenComplete(pending.dispose);
+);
 ```
+
+The future completes when the sheet is popped, while it is still animating out.
+Dispose anything the body still uses, a `TextEditingController` above all, with
+the widget that owns it, not in the future's `whenComplete`.
 
 ### A trailing header action
 
@@ -111,6 +115,9 @@ MaterialApp(
 )
 ```
 
+Sheets follow the theme at the call site, so a local `Theme` around one screen
+restyles only the sheets opened from it.
+
 Two things are worth calling out:
 
 **Haptics are hooks, not calls.** The package never invokes `HapticFeedback`
@@ -145,6 +152,15 @@ opened in that window paints square corners for a frame and then repaints with
 the real curve; call `BubblesDeviceCornerRadius.ensureResolved()` during startup
 if you want the answer ready before the first sheet.
 
+### Tablets and landscape
+
+A sheet fills the width by default. Cap it to get a centred card, which then
+stays floating at every detent:
+
+```dart
+metrics: BubblesSheetMetrics(maxWidth: 640),
+```
+
 ## Paged sheets
 
 Multi-page flows use `showBubblesPagedSheet`, which wraps `smooth_sheets`'
@@ -163,10 +179,14 @@ Navigator.of(context).push(
 );
 ```
 
+Pass `dark: true` for the dark palette; the header widgets follow it.
+
 Give each page a `BubblesPagedSheetHeader`: its close button dismisses the
 whole sheet (whichever navigator it was pushed on) and, on inner pages, a back
 button pops one page. Dismiss the sheet from your own widgets by popping the
-navigator it was pushed on, not the inner one.
+navigator it was pushed on, not the inner one. Android's back button goes back
+one page, and closes the sheet from the first. `maybePop` on that outer
+navigator does the same, so use `pop` to close the sheet from an inner page.
 
 The pieces are still exported for custom compositions —
 `BubblesPagedSheetViewport`, `BubblesPagedSheetSurface` and the header widgets.
@@ -221,7 +241,13 @@ BubblesSheetPage<void>(
 the ambient `Theme` brightness. A sheet is often deliberately inverted against
 the screen behind it, so the choice stays at the call site.
 
-On a `showBubblesSheet` sheet the drag handle is a "Sheet grabber" button to
-VoiceOver and TalkBack (the paged header's handle is not, yet): its
-increase and decrease actions step between the sheet's detents, and it offers a
-dismiss action only when `swipeDismissible` is on.
+## Accessibility
+
+- A sheet is its own screen-reader scope, named by its title. The grabber is a
+  "Sheet grabber" button: its increase and decrease actions step between
+  detents, and it offers dismiss only when `swipeDismissible` is on.
+- Close, back and barrier labels come from `MaterialLocalizations`. Set
+  `BubblesSheetThemeData.labels` to translate the grabber or override any of
+  them.
+- Every control works from a hardware keyboard, and Reduce Motion swaps the
+  slide for a fade.

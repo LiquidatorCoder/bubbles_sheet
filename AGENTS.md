@@ -5,7 +5,7 @@ if a rule below is not backed by a file in this repo, it does not belong here.
 
 ## What this repo is
 
-A **published Dart/Flutter widget package** (`bubbles_sheet`, version `0.5.0` in
+A **published Dart/Flutter widget package** (`bubbles_sheet`; the version is in
 `pubspec.yaml`): pill-shouldered, iOS-26-style modal bottom sheets built on
 `package:smooth_sheets`. Plus a demo app under `example/`.
 
@@ -14,13 +14,16 @@ A **published Dart/Flutter widget package** (`bubbles_sheet`, version `0.5.0` in
   `bubbles_paged_sheet.dart` (`showBubblesPagedSheet` and the paged-flow chrome),
   `bubbles_sheet_theme.dart` (`BubblesSheetThemeData` and friends),
   `bubbles_sheet_actions.dart` (`BubblesSheetCta`/`BubblesSheetAction`),
-  `device_corner_radius.dart` (`BubblesDeviceCornerRadius`). Five more are internal and
+  `device_corner_radius.dart` (`BubblesDeviceCornerRadius`). The rest are internal and
   not exported: `sheet_route.dart` (the route that owns the `SheetController` and the
   swipe-dismiss rule), `sheet_physics.dart` (the rubber band, the snap spring and the
   momentum snap grid), `scroll_overdrag_settle.dart` (hands a sheet its scrolling content
   pulled past the top detent back to that snap spring, which smooth_sheets' scroll-driven
-  settle never reaches), `sheet_surface.dart` (where the painted surface ends and how its
-  corners round, resolved at paint time) and `flush_offset.dart` (the keyboard-aware
+  settle never reaches), `sheet_viewport.dart` (the viewport and
+  surface both sheets share), `sheet_surface.dart` (where the painted surface ends and how its
+  corners round, resolved at paint time), `pressable.dart` (tap, focus and press feedback for
+  every chrome button), `pinned_bottom_bar.dart` (keeps the CTA and footer at the visible
+  bottom of a stretched sheet), `sheet_accessibility.dart` and `flush_offset.dart` (the keyboard-aware
   edge-flush threshold shared by both sheets).
 - The barrel **also re-exports `package:smooth_sheets/smooth_sheets.dart` wholesale**, so
   consumers get `SheetController`, `ModalSheetRoute` and friends from one import. Dropping
@@ -53,8 +56,9 @@ ordinary source — see `.claude/docs/routing.yaml`.
 
 ## Commands (the real ones)
 
-There is **no CI workflow, no Makefile, and no script runner** in this repo. These are the
-actual toolchain commands, confirmed to run here (Flutter 3.44.3 stable at bootstrap):
+There is **no Makefile and no script runner** in this repo. `.github/workflows/ci.yml` runs
+the same commands on every PR, on the current stable Flutter and on the 3.44 floor with the
+oldest dependencies `pubspec.yaml` allows. These are the actual toolchain commands:
 
 | Purpose | Command |
 |---|---|
@@ -71,8 +75,7 @@ completion gate reads.
 
 ## Test layout
 
-`test/` holds **fifteen flutter_test widget-test files, 79 tests, all passing at the
-0.5.0 release**. They are named by the behaviour they pin, not one-per-source-file:
+`test/` holds flutter_test widget tests. They are named by the behaviour they pin, not one-per-source-file:
 
 | File | Pins |
 |---|---|
@@ -94,6 +97,17 @@ completion gate reads.
 | `scroll_overdrag_test.dart` | a sheet pulled past its top detent by its scrolling content (slow release, flick, a list flung into its end) back at the detent within 1 s, with the content still taking taps |
 | `snap_spring_test.dart` | snapping to a detent quickly, with at most a slight overshoot |
 | `swipe_dismiss_test.dart` | when a downward release below the lowest detent dismisses |
+| `chrome_overflow_test.dart` | long CTA titles, trailing actions and large text staying inside the chrome |
+| `drag_repaint_test.dart` | a drag not repainting the body |
+| `grabber_tap_test.dart` | a tap on the grabber stepping detents, and no rebuild per drag frame |
+| `keyboard_parked_corners_test.dart` | rounded corners at large while the keyboard is up |
+| `keyboard_press_test.dart` | chrome buttons from a hardware keyboard, and press feedback |
+| `max_width_test.dart` | a capped sheet staying a centred floating card |
+| `paged_back_test.dart` | system back stepping back a page; barrier, swipe and close closing the sheet |
+| `reduce_motion_test.dart` | a fade instead of a slide under Reduce Motion |
+| `sheet_context_test.dart` | caller themes, `dark` paged sheets, route settings |
+| `pinned_bottom_bar_test.dart` | the CTA and footer painted, tapped and read at the bottom of a stretched sheet |
+| `sheet_semantics_test.dart` | route scope, title, barrier and button labels |
 
 There are **no golden tests** — nothing calls `matchesGoldenFile`, so there is no golden
 directory to update and no platform pinning to worry about. New tests follow the same
@@ -137,8 +151,8 @@ introduce one as a side effect of another change.
 - `doc/screenshots/*.png` are release assets referenced from `pubspec.yaml`; do not
   regenerate or rename them unless asked.
 
-## Known baseline (2026-10-28, at the 0.5.0 release)
+## Known baseline (2026-12-23, at the 0.9.0 release)
 
-`dart format --output=none --set-exit-if-changed .` is clean — the repo was formatted at
-its 120-column width after bootstrap. `flutter analyze` is clean and `flutter test` is
-79/79 green. See `docs/agents/verification.md` for the check tiers.
+`dart format --output=none --set-exit-if-changed .` and `flutter analyze` are clean and
+`flutter test` is 270/270 green, on Flutter 3.50.1 and on 3.44.3 with downgraded
+dependencies. See `docs/agents/verification.md` for the check tiers.

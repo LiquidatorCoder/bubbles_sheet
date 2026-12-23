@@ -69,11 +69,21 @@ void main() {
     await openSheet(tester, appTheme: ThemeData.dark(), dark: false, enabled: false);
     final surface = BubblesSheetPalette.cream.surface;
 
-    // A disabled label is title@38% by design, which tops out near 2.5:1 on
-    // cream (the same a light app gets today); the bug was ~1:1 (near-white).
-    expect(_contrast(_over(labelColor(tester), surface), surface), greaterThanOrEqualTo(2.4));
+    expect(_contrast(_over(labelColor(tester), surface), surface), greaterThanOrEqualTo(3));
     expect(pillColor(tester).withValues(alpha: 1), BubblesSheetPalette.cream.title);
   });
+
+  for (final (name, dark, palette) in const [
+    ('cream', false, BubblesSheetPalette.cream),
+    ('charcoal', true, BubblesSheetPalette.charcoal),
+  ]) {
+    testWidgets('a disabled label reads at 3:1 on its own pill ($name)', (tester) async {
+      await openSheet(tester, appTheme: ThemeData.light(), dark: dark, enabled: false);
+      final pill = _over(pillColor(tester), palette.surface);
+
+      expect(_contrast(_over(labelColor(tester), pill), pill), greaterThanOrEqualTo(3));
+    });
+  }
 
   testWidgets('the enabled CTA keeps the app primary and onPrimary', (tester) async {
     final app = ThemeData.light();
