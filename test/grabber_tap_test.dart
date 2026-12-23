@@ -62,6 +62,22 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a screen reader gets a full touch target for the grabber', (tester) async {
+    final handle = tester.ensureSemantics();
+    await open(tester, [BubblesSheetDetent.fit, BubblesSheetDetent.large]);
+    final title = top(tester);
+
+    for (var i = 0; i < 2; i++) {
+      final grabber = tester.getSemantics(find.bySemanticsLabel('Sheet grabber'));
+      expect(grabber.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      expect(grabber.rect.size, const Size(44, 44));
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      await tapStrip(tester);
+    }
+    expect(top(tester), moreOrLessEquals(title, epsilon: 0.5));
+    handle.dispose();
+  });
+
   testWidgets('dragging between detents does not rebuild the grabber', (tester) async {
     await open(tester, [BubblesSheetDetent.medium, BubblesSheetDetent.large]);
     final grabber = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Sheet grabber');

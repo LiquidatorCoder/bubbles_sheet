@@ -987,6 +987,9 @@ class _DragHandleState extends State<_DragHandle> {
   static const Duration _stepDuration = Duration(milliseconds: 300);
   static const Curve _stepCurve = Curves.easeOutCubic;
 
+  /// Apple's smallest touch target.
+  static const double _semanticsExtent = 44;
+
   late _Neighbours _neighbours = _resolve();
 
   @override
@@ -1047,31 +1050,46 @@ class _DragHandleState extends State<_DragHandle> {
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 4),
-        child: Center(
-          heightFactor: 1,
-          child: Semantics(
-            label: widget.labels.grabber ?? 'Sheet grabber',
-            hint: larger != null || smaller != null
-                ? widget.labels.grabberHint ?? 'Swipe up or down to change the sheet height'
-                : null,
-            button: true,
-            container: true,
-            onTap: onTap,
-            onIncrease: larger == null ? null : () => _step(larger),
-            onDecrease: smaller == null ? null : () => _step(smaller),
-            onDismiss: widget.onDismiss,
-            child: Container(
-              width: widget.size.width,
-              height: widget.size.height,
-              decoration: BoxDecoration(
-                color: widget.color,
-                borderRadius: BorderRadius.circular(widget.size.height / 2),
+      child: Stack(
+        alignment: Alignment.topCenter,
+        clipBehavior: Clip.none,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 4),
+            child: Center(
+              heightFactor: 1,
+              child: Container(
+                width: widget.size.width,
+                height: widget.size.height,
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  borderRadius: BorderRadius.circular(widget.size.height / 2),
+                ),
               ),
             ),
           ),
-        ),
+          // The strip is far shorter than a touch target. The node hangs below it,
+          // behind the title, rather than being centred on the pill: the surface
+          // would clip off what reaches above the sheet.
+          Positioned(
+            top: 0,
+            width: _semanticsExtent,
+            height: _semanticsExtent,
+            child: Semantics(
+              label: widget.labels.grabber ?? 'Sheet grabber',
+              hint: larger != null || smaller != null
+                  ? widget.labels.grabberHint ?? 'Swipe up or down to change the sheet height'
+                  : null,
+              button: true,
+              container: true,
+              onTap: onTap,
+              onIncrease: larger == null ? null : () => _step(larger),
+              onDecrease: smaller == null ? null : () => _step(smaller),
+              onDismiss: widget.onDismiss,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ],
       ),
     );
   }
