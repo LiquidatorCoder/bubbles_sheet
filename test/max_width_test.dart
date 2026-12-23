@@ -77,6 +77,24 @@ void main() {
     expect((body.left, body.right), (250, 750));
   });
 
+  // As painted: once the frame is over the flush has caught up.
+  testWidgets('a flush fit sheet is the capped card in the very frame the window outgrows the cap', (tester) async {
+    await open(
+      tester,
+      (c) => showBubblesSheet<void>(c, builder: (_) => const SizedBox(height: 2000)),
+      width: 520,
+    );
+    RRect layer() => tester.layers.whereType<ClipRRectLayer>().single.clipRRect!;
+    expect((layer().left, layer().right), (0, 520));
+
+    tester.view.physicalSize = const Size(1000, 800);
+    await tester.pump();
+    expect((layer().left, layer().right), (250, 750));
+    expect(layer().blRadiusX, 34);
+    await tester.pumpAndSettle();
+    expectFloatingCard(tester);
+  });
+
   testWidgets('a tall paged sheet stays a centred floating card', (tester) async {
     await open(tester, (c) => showBubblesPagedSheet<void>(c, builder: (_) => const SizedBox(height: 2000)));
     expectFloatingCard(tester);

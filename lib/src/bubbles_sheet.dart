@@ -599,21 +599,22 @@ class _BubblesSheetSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // With a title the header names the route; without one this does, the way
-    // Material's BottomSheet does. Here rather than around the content: a
-    // screen reader only finds the pinned bar inside nodes that span it.
-    return Semantics(
-      namesRoute: !titled,
-      label: titled ? null : _routeLabel(context),
-      explicitChildNodes: !titled,
-      child: BubblesSurface(
-        controller: controller,
-        dark: dark,
-        // Only square the bottom corners once the sheet is flush against the
-        // device edge — i.e. parked at the large detent. A fit-only sheet is
-        // "at max" while still floating, so it keeps its rounded corners.
-        squareWhenParkedAtMax: hasLarge,
-        cutsInset: hasFit,
+    return BubblesSurface(
+      controller: controller,
+      dark: dark,
+      // Only square the bottom corners once the sheet is flush against the
+      // device edge — i.e. parked at the large detent. A fit-only sheet is
+      // "at max" while still floating, so it keeps its rounded corners.
+      squareWhenParkedAtMax: hasLarge,
+      cutsInset: hasFit,
+      // With a title the header names the route; without one this does, the way
+      // Material's BottomSheet does. Here rather than around the content: a
+      // screen reader only finds the pinned bar inside nodes that span it. And
+      // inside the surface, whose clip keeps the node off the side margins.
+      child: Semantics(
+        namesRoute: !titled,
+        label: titled ? null : _routeLabel(context),
+        explicitChildNodes: !titled,
         child: child,
       ),
     );

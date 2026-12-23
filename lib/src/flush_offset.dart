@@ -81,6 +81,11 @@ class BubblesFlush extends ValueNotifier<double> {
   bool floating = false;
   double _laidOutFlush = 0;
 
+  /// The viewport finds out while it lays out, and the surface reads this in the
+  /// same frame, before [_update] can store the 0.
+  @override
+  double get value => floating ? 0 : super.value;
+
   /// The chain of layouts our own flush steps have led through.
   final List<_FlushLayout> _history = [];
   _FlushPin? _pin;

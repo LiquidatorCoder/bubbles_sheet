@@ -219,6 +219,10 @@ class _SurfaceClipper extends CustomClipper<RRect> {
   @override
   RRect getClip(Size size) => geometry.resolve(size);
 
+  /// Bounds the semantics inside, which would otherwise take the whole box.
+  @override
+  Rect getApproximateClipRect(Size size) => getClip(size).outerRect;
+
   @override
   bool shouldReclip(_SurfaceClipper old) => geometry.differsFrom(old.geometry);
 }
