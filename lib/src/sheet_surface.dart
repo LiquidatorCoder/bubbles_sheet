@@ -1,9 +1,18 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:bubbles_sheet/src/pinned_bottom_bar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
+
+/// How tall the sheet is on screen.
+///
+/// The offset is floored at the lowest detent, so a swipe-to-dismiss drag below
+/// it slides the surface down at its resting height instead of squashing it.
+@internal
+double bubblesVisibleHeight(SheetMetrics metrics) =>
+    (metrics.offset > metrics.minOffset ? metrics.offset : metrics.minOffset) - metrics.viewportPadding.bottom;
 
 /// Where the sheet surface ends and how its corners are rounded, resolved from
 /// the live [SheetController] metrics at paint time.
@@ -40,8 +49,8 @@ class BubblesSurfaceGeometry {
   final double deviceRadius;
   final double inset;
 
-  /// Square the bottom corners while the sheet is parked at its highest detent.
-  /// Only valid when that detent is flush with the device edge (a `large`
+  /// Square the bottom corners while the sheet is parked flush at its highest
+  /// detent. Only valid when that detent is flush with the device edge (a `large`
   /// detent); a fit-only sheet is "at max" while still floating.
   final bool squareWhenParkedAtMax;
 
@@ -51,7 +60,9 @@ class BubblesSurfaceGeometry {
   double _bottomRadius() {
     final m = controller.metrics;
     final atMax = m != null && m.offset >= m.maxOffset - 0.5;
-    if ((squareWhenParkedAtMax && atMax) || (squareWhenFlush && flushAnim.value >= 0.99)) {
+    // Parked at large is not enough on its own: a keyboard leaves the sheet
+    // floating there, and a floating sheet keeps its corners.
+    if (flushAnim.value >= 0.99 && ((squareWhenParkedAtMax && atMax) || squareWhenFlush)) {
       return 0;
     }
     // Floating end: concentric with the bezel (`deviceRadius - inset`), but
@@ -61,16 +72,12 @@ class BubblesSurfaceGeometry {
     return lerpDouble(floating, deviceRadius, flushAnim.value)!;
   }
 
-  /// The visible height of a sheet box [boxHeight] tall.
-  ///
-  /// The offset is floored at the lowest detent, so a swipe-to-dismiss drag
-  /// below it slides the surface down at its resting height instead of
-  /// squashing it. With no metrics yet (before first layout) the whole box.
+  /// The visible height of a sheet box [boxHeight] tall; the whole box with no
+  /// metrics yet (before first layout).
   double visibleHeight(double boxHeight) {
     final m = controller.metrics;
     if (m == null) return boxHeight;
-    final offset = m.offset > m.minOffset ? m.offset : m.minOffset;
-    return (offset - m.viewportPadding.bottom).clamp(0.0, boxHeight);
+    return bubblesVisibleHeight(m).clamp(0.0, boxHeight);
   }
 
   RRect resolve(Size size) {
@@ -128,7 +135,7 @@ class BubblesSurfaceRepaint extends ChangeNotifier {
 }
 
 /// The sheet surface: fill and shadow painted, and the child clipped (and
-/// hit-tested), to the geometry's visible rounded rect.
+/// hit-tested), to the geometry's visible rounded shape.
 ///
 /// Repainting is driven by [repaint] — the sheet's offset, the flush animation —
 /// not by rebuilding this widget, so a drag costs a paint and a reclip per
@@ -156,7 +163,8 @@ class BubblesSheetSurfaceBox extends StatelessWidget {
       painter: _SurfacePainter(geometry: geometry, color: color, shadows: shadows, repaint: repaint),
       child: ClipRRect(
         clipper: _SurfaceClipper(geometry: geometry, reclip: repaint),
-        child: child,
+        // A drag repaints the surface every frame; the body need not be.
+        child: RepaintBoundary(child: BubblesPinnedBarHost(child: child)),
       ),
     );
   }

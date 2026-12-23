@@ -1,5 +1,7 @@
 import 'package:bubbles_sheet/src/bubbles_sheet_actions.dart';
 import 'package:bubbles_sheet/src/device_corner_radius.dart';
+import 'package:bubbles_sheet/src/pressable.dart';
+import 'package:bubbles_sheet/src/sheet_accessibility.dart';
 import 'package:flutter/foundation.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
@@ -52,7 +54,7 @@ class BubblesSheetPalette {
   static const BubblesSheetPalette cream = BubblesSheetPalette(
     surface: Color(0xFFFAF9F5),
     title: Color(0xFF111111),
-    dragHandle: Color(0xFFE6DFD8),
+    dragHandle: Color(0xFFCFC7BD),
     closeButtonBackground: Color(0xFFEFE9DE),
     closeButtonIcon: Color(0xFF111111),
     action: Color(0xFFD97757),
@@ -67,7 +69,7 @@ class BubblesSheetPalette {
   static const BubblesSheetPalette charcoal = BubblesSheetPalette(
     surface: Color(0xFF181715),
     title: Color(0xFFFAF9F5),
-    dragHandle: Color(0x24FFFFFF),
+    dragHandle: Color(0x4DFFFFFF),
     closeButtonBackground: Color(0xFF252320),
     closeButtonIcon: Color(0xFFFAF9F5),
     action: Color(0xFFD97757),
@@ -75,6 +77,8 @@ class BubblesSheetPalette {
     surfaceShadow: [
       BoxShadow(color: Color(0x14141413), offset: Offset(0, 4), blurRadius: 12, spreadRadius: -2),
       BoxShadow(color: Color(0x0A141413), offset: Offset(0, 1), blurRadius: 3),
+      // A hairline edge: the soft shadows are invisible on a dark app.
+      BoxShadow(color: Color(0x1FFFFFFF), spreadRadius: 0.5),
     ],
   );
 
@@ -156,6 +160,7 @@ class BubblesSheetMetrics {
     this.closeButtonSize = 36,
     this.dragHandleSize = const Size(36, 4),
     this.deviceCornerRadius,
+    this.maxWidth,
   });
 
   /// How far the floating sheet sits in from the screen edges. Lerps to zero as
@@ -207,6 +212,12 @@ class BubblesSheetMetrics {
   /// needs a fixed one. Zero squares the bottom edge off once the sheet is flush.
   final double? deviceCornerRadius;
 
+  /// The widest the sheet grows, in logical pixels; null fills the screen.
+  ///
+  /// On a screen with room to spare between the insets, the sheet is centred at
+  /// this width and stays a floating card at every detent.
+  final double? maxWidth;
+
   /// The bottom corner radius to draw with, in logical pixels.
   ///
   /// [deviceCornerRadius] when set, otherwise whatever
@@ -235,6 +246,8 @@ class BubblesSheetMetrics {
     Size? dragHandleSize,
     double? deviceCornerRadius,
     bool resetDeviceCornerRadius = false,
+    double? maxWidth,
+    bool resetMaxWidth = false,
   }) {
     return BubblesSheetMetrics(
       inset: inset ?? this.inset,
@@ -248,6 +261,7 @@ class BubblesSheetMetrics {
       closeButtonSize: closeButtonSize ?? this.closeButtonSize,
       dragHandleSize: dragHandleSize ?? this.dragHandleSize,
       deviceCornerRadius: resetDeviceCornerRadius ? null : (deviceCornerRadius ?? this.deviceCornerRadius),
+      maxWidth: resetMaxWidth ? null : (maxWidth ?? this.maxWidth),
     );
   }
 
@@ -265,7 +279,8 @@ class BubblesSheetMetrics {
         other.headerSlotWidth == headerSlotWidth &&
         other.closeButtonSize == closeButtonSize &&
         other.dragHandleSize == dragHandleSize &&
-        other.deviceCornerRadius == deviceCornerRadius;
+        other.deviceCornerRadius == deviceCornerRadius &&
+        other.maxWidth == maxWidth;
   }
 
   @override
@@ -281,6 +296,7 @@ class BubblesSheetMetrics {
     closeButtonSize,
     dragHandleSize,
     deviceCornerRadius,
+    maxWidth,
   );
 }
 
@@ -302,6 +318,14 @@ class BubblesSheetHaptics {
   /// A paged sheet stepped back a page.
   final VoidCallback? onBack;
 
+  BubblesSheetHaptics copyWith({VoidCallback? onPresent, VoidCallback? onDismiss, VoidCallback? onBack}) {
+    return BubblesSheetHaptics(
+      onPresent: onPresent ?? this.onPresent,
+      onDismiss: onDismiss ?? this.onDismiss,
+      onBack: onBack ?? this.onBack,
+    );
+  }
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
@@ -313,6 +337,50 @@ class BubblesSheetHaptics {
 
   @override
   int get hashCode => Object.hash(onPresent, onDismiss, onBack);
+}
+
+/// The chrome's screen-reader strings.
+///
+/// A null [close] or [back] takes Material's localized tooltip; a null
+/// [grabber] or [grabberHint] takes the English default, which Material has no
+/// translation for.
+@immutable
+class BubblesSheetLabels {
+  const BubblesSheetLabels({this.grabber, this.grabberHint, this.close, this.back});
+
+  /// The grab handle. English default: "Sheet grabber".
+  final String? grabber;
+
+  /// What the grabber can do, on a sheet with more than one height.
+  final String? grabberHint;
+
+  /// The default close button.
+  final String? close;
+
+  /// A paged sheet's back button.
+  final String? back;
+
+  BubblesSheetLabels copyWith({String? grabber, String? grabberHint, String? close, String? back}) {
+    return BubblesSheetLabels(
+      grabber: grabber ?? this.grabber,
+      grabberHint: grabberHint ?? this.grabberHint,
+      close: close ?? this.close,
+      back: back ?? this.back,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is BubblesSheetLabels &&
+        other.grabber == grabber &&
+        other.grabberHint == grabberHint &&
+        other.close == close &&
+        other.back == back;
+  }
+
+  @override
+  int get hashCode => Object.hash(grabber, grabberHint, close, back);
 }
 
 /// Everything a `showBubblesSheet` sheet needs that isn't the sheet itself:
@@ -344,6 +412,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
     this.closeBuilder = buildDefaultClose,
     this.actionIconBuilder = buildDefaultActionIcon,
     this.haptics = const BubblesSheetHaptics(),
+    this.labels = const BubblesSheetLabels(),
   });
 
   /// Chrome colours for a sheet opened with `dark: false` (the default).
@@ -381,6 +450,8 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
 
   final BubblesSheetHaptics haptics;
 
+  final BubblesSheetLabels labels;
+
   /// The registered theme, or the package defaults when none is registered.
   static BubblesSheetThemeData of(BuildContext context) {
     return Theme.of(context).extension<BubblesSheetThemeData>() ?? const BubblesSheetThemeData();
@@ -402,6 +473,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
     BubblesSheetCloseWidgetBuilder? closeBuilder,
     BubblesSheetActionIconWidgetBuilder? actionIconBuilder,
     BubblesSheetHaptics? haptics,
+    BubblesSheetLabels? labels,
   }) {
     return BubblesSheetThemeData(
       light: light ?? this.light,
@@ -415,6 +487,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
       closeBuilder: closeBuilder ?? this.closeBuilder,
       actionIconBuilder: actionIconBuilder ?? this.actionIconBuilder,
       haptics: haptics ?? this.haptics,
+      labels: labels ?? this.labels,
     );
   }
 
@@ -436,6 +509,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
       closeBuilder: snapped.closeBuilder,
       actionIconBuilder: snapped.actionIconBuilder,
       haptics: snapped.haptics,
+      labels: snapped.labels,
     );
   }
 
@@ -453,7 +527,8 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
         other.ctaBuilder == ctaBuilder &&
         other.closeBuilder == closeBuilder &&
         other.actionIconBuilder == actionIconBuilder &&
-        other.haptics == haptics;
+        other.haptics == haptics &&
+        other.labels == labels;
   }
 
   @override
@@ -469,6 +544,7 @@ class BubblesSheetThemeData extends ThemeExtension<BubblesSheetThemeData> {
     closeBuilder,
     actionIconBuilder,
     haptics,
+    labels,
   );
 }
 
@@ -527,22 +603,24 @@ typedef BubblesSheetCloseWidgetBuilder = Widget Function(BuildContext context, B
 /// Replace it via [BubblesSheetThemeData.closeBuilder] to use your own button.
 Widget buildDefaultClose(BuildContext context, BubblesSheetClose close) {
   return Semantics(
+    container: true,
     button: true,
-    label: 'Close',
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    label:
+        BubblesSheetThemeData.of(context).labels.close ?? bubblesLocalizations(context)?.closeButtonTooltip ?? 'Close',
+    child: BubblesPressable(
       onTap: close.onPressed,
+      focusColor: close.palette.closeButtonIcon,
+      pressedScale: 0.92,
       // Center, so the slot's constraints stop here. A tight parent — which is
       // what NavigationToolbar hands its leading slot — otherwise wins over
       // Container's own width/height and inflates the circle.
-      child: Center(
-        child: Container(
-          width: close.size,
-          height: close.size,
-          decoration: BoxDecoration(color: close.palette.closeButtonBackground, shape: BoxShape.circle),
-          alignment: Alignment.center,
-          child: Icon(close.icon, size: 14, color: close.palette.closeButtonIcon),
-        ),
+      layout: (visual) => Center(child: visual),
+      builder: (context, _) => Container(
+        width: close.size,
+        height: close.size,
+        decoration: BoxDecoration(color: close.palette.closeButtonBackground, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: Icon(close.icon, size: 18, color: close.palette.closeButtonIcon),
       ),
     ),
   );
@@ -592,6 +670,7 @@ typedef BubblesSheetActionIconWidgetBuilder = Widget Function(BuildContext conte
 Widget buildDefaultActionIcon(BuildContext context, BubblesSheetActionIcon action) {
   final enabled = action.onPressed != null;
   return Semantics(
+    container: true,
     button: true,
     enabled: enabled,
     label: action.label,
@@ -600,22 +679,22 @@ Widget buildDefaultActionIcon(BuildContext context, BubblesSheetActionIcon actio
     child: Tooltip(
       message: action.label,
       excludeFromSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: BubblesPressable(
         onTap: action.onPressed,
+        focusColor: action.palette.closeButtonIcon,
+        pressedScale: 0.92,
         // Center, so the slot's tight constraints stop here instead of
         // overriding the Container's own width/height (see buildDefaultClose).
-        child: Center(
-          child: Container(
-            width: action.size,
-            height: action.size,
-            decoration: BoxDecoration(color: action.palette.closeButtonBackground, shape: BoxShape.circle),
-            alignment: Alignment.center,
-            child: Icon(
-              action.icon,
-              size: 14,
-              color: enabled ? action.palette.closeButtonIcon : action.palette.disabledAction,
-            ),
+        layout: (visual) => Center(child: visual),
+        builder: (context, _) => Container(
+          width: action.size,
+          height: action.size,
+          decoration: BoxDecoration(color: action.palette.closeButtonBackground, shape: BoxShape.circle),
+          alignment: Alignment.center,
+          child: Icon(
+            action.icon,
+            size: 18,
+            color: enabled ? action.palette.closeButtonIcon : action.palette.disabledAction,
           ),
         ),
       ),
@@ -628,64 +707,55 @@ Widget buildDefaultActionIcon(BuildContext context, BubblesSheetActionIcon actio
 ///
 /// Replace it via `BubblesSheetThemeData.ctaBuilder` to use your own button.
 Widget buildDefaultCta(BuildContext context, BubblesSheetCta cta) {
-  return _DefaultCtaButton(cta: cta);
-}
-
-class _DefaultCtaButton extends StatefulWidget {
-  const _DefaultCtaButton({required this.cta});
-
-  final BubblesSheetCta cta;
-
-  @override
-  State<_DefaultCtaButton> createState() => _DefaultCtaButtonState();
-}
-
-class _DefaultCtaButtonState extends State<_DefaultCtaButton> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final enabled = widget.cta.enabled && widget.cta.onTap != null;
-    final background = enabled
-        ? (_down ? Color.lerp(scheme.primary, Colors.black, 0.12)! : scheme.primary)
-        : scheme.onSurface.withValues(alpha: 0.12);
-    final foreground = enabled ? scheme.onPrimary : scheme.onSurface.withValues(alpha: 0.38);
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: widget.cta.title,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-        onTapCancel: enabled ? () => setState(() => _down = false) : null,
-        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
-        onTap: enabled ? widget.cta.onTap : null,
-        child: AnimatedScale(
-          scale: enabled && _down ? 0.96 : 1.0,
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            curve: Curves.easeOutCubic,
-            height: 56,
-            decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(999)),
-            alignment: Alignment.center,
+  final scheme = Theme.of(context).colorScheme;
+  final enabled = cta.enabled && cta.onTap != null;
+  // 0.48, not Material's 0.38: the least that reads at 3:1 on the cream pill.
+  final foreground = enabled ? scheme.onPrimary : scheme.onSurface.withValues(alpha: 0.48);
+  return Semantics(
+    container: true,
+    button: true,
+    enabled: enabled,
+    label: cta.title,
+    child: BubblesPressable(
+      onTap: enabled ? cta.onTap : null,
+      focusColor: scheme.onSurface,
+      shape: const StadiumBorder(),
+      pressedScale: 0.96,
+      builder: (context, down) => AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+        // A minimum, so large text grows the pill rather than overflowing it.
+        constraints: const BoxConstraints(minHeight: 56),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        decoration: BoxDecoration(
+          color: enabled
+              ? (down ? Color.lerp(scheme.primary, Colors.black, 0.12)! : scheme.primary)
+              : scheme.onSurface.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Align(
+          heightFactor: 1,
+          // The Semantics above already names the button.
+          child: ExcludeSemantics(
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (widget.cta.icon != null) ...[
-                  Icon(widget.cta.icon, size: 17, color: foreground),
+                if (cta.icon != null) ...[
+                  Icon(cta.icon, size: 17, color: foreground),
                   const SizedBox(width: 8),
                 ],
-                Text(
-                  widget.cta.title,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: foreground,
+                Flexible(
+                  child: Text(
+                    cta.title,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                      color: foreground,
+                    ),
                   ),
                 ),
               ],
@@ -693,6 +763,6 @@ class _DefaultCtaButtonState extends State<_DefaultCtaButton> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

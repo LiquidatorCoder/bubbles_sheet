@@ -2,9 +2,10 @@ name: bubbles_sheet
 description: >-
   Pill-shouldered, iOS-26-style modal bottom sheets for Flutter — detents,
   edge-flush corners, sticky CTAs and a themeable chrome, built on smooth_sheets.
-version: 0.8.2
+version: 0.9.0
 repository: https://github.com/LiquidatorCoder/bubbles_sheet
 issue_tracker: https://github.com/LiquidatorCoder/bubbles_sheet/issues
+topics: [bottom-sheet, modal, sheet, ui, widget]
 
 screenshots:
   - description: "A content-sized sheet, floating above the dimmed screen with a sticky pill CTA."

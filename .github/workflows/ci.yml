@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Reads the code and nothing else; no job here needs a secret.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Flutter stable
+            flutter: "3.50.1"
+          # The floor pubspec.yaml promises, with the oldest dependencies it allows.
+          - name: Flutter 3.44, oldest dependencies
+            flutter: "3.44.0"
+            downgrade: true
+    steps:
+      # Actions are pinned to commits: a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ matrix.flutter }}
+          cache: true
+      - run: flutter pub get
+      - if: matrix.downgrade
+        run: flutter pub downgrade
+      # Formatting and lints follow the current SDK only; both change between releases.
+      - if: ${{ !matrix.downgrade }}
+        run: dart format --output=none --set-exit-if-changed .
+      - if: ${{ !matrix.downgrade }}
+        run: flutter analyze
+      - run: flutter test
+      - if: ${{ !matrix.downgrade }}
+        run: flutter pub publish --dry-run
