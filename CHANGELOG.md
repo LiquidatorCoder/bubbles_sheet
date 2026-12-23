@@ -12,8 +12,10 @@
 - As a result, the content of a tall `fit` sheet is narrower than before, by up
   to `BubblesSheetMetrics.inset` on each side, and text in it no longer rewraps
   while the sheet changes height. Content that ran to the sheet's own edges
-  keeps that small margin when the sheet is flush. Sheets without a `fit`
-  detent and paged sheets are unchanged.
+  keeps that small margin when the sheet is flush. A tap just outside the
+  rounded corners of a `fit` sheet now reaches the barrier, like one in the
+  margin beside it. Sheets without a `fit` detent and paged sheets are
+  unchanged.
 
 ## 0.8.2
 

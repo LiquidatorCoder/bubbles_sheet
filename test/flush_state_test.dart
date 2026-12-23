@@ -4,6 +4,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:bubbles_sheet/bubbles_sheet.dart';
 import 'package:bubbles_sheet/src/flush_offset.dart';
+import 'package:bubbles_sheet/src/sheet_physics.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -200,7 +201,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byKey(const Key('body'))).width, moreOrLessEquals(screen.width - 2 * inset));
+    expect(surfaceClip(tester, find.byType(Sheet)).left, inset);
 
     // Grow to 600: layout runs and updates flush (> 0) for the next frame.
     height.value = 600;
@@ -209,10 +210,7 @@ void main() {
     height.value = 200;
     await tester.pumpAndSettle();
 
-    expect(
-      tester.getSize(find.byKey(const Key('body'))).width,
-      moreOrLessEquals(screen.width - 2 * inset, epsilon: 0.5),
-    );
+    expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
   });
 
   testWidgets('AnimatedSize shrinking updates smoothly without stalling or leaving a stale inset', (tester) async {
@@ -612,7 +610,7 @@ void main() {
     expect(pagedClip.blRadiusX, moreOrLessEquals(0, epsilon: 0.5));
 
     // Curved display on a modal fit-only sheet: bottom radius must stay concentric
-    // with the pinned inset (bottomRadius + inset == deviceRadius).
+    // with the painted inset (bottomRadius + inset == deviceRadius).
     await tester.pumpWidget(const SizedBox());
     const deviceRadius = 55.0;
     BubblesDeviceCornerRadius.setValueForTesting(deviceRadius);
@@ -628,8 +626,8 @@ void main() {
                 builder: (_) => LayoutBuilder(
                   builder: (_, c) => SizedBox(
                     width: double.infinity,
-                    // Header 74: narrow = 624 (flush ~0.64 -> w=388.5), wide = 544
-                    // (raw flush ~0.30 -> w=377.6). Cliff at 385 pins at flush ~0.64.
+                    // Header 74: the content stays at 368 wide, so 624 tall (flush
+                    // ~0.64 -> inset ~5.8), and never crosses the cliff at 385.
                     height: c.maxWidth < 385 ? 550 : 470,
                   ),
                 ),
@@ -783,6 +781,53 @@ void main() {
     await tester.tap(find.text('open'));
   }
 
+  const mediumOffset = SheetOffset.proportionalToViewport(kBubblesMediumFraction);
+  const largeOffset = SheetOffset.proportionalToViewport(0.99);
+
+  /// Shows [body] under a header as tall as the modal one, in the paged chrome
+  /// around a sheet with the modal's physics that rests at each of [snaps] and
+  /// starts at the height of its content.
+  ///
+  /// The content of a modal `fit` sheet keeps one width, so the paged chrome is
+  /// where content still rewraps with the inset, and pins it.
+  Future<void> pumpPaged(
+    WidgetTester tester,
+    String title,
+    Widget body, {
+    List<SheetOffset> snaps = const [SheetOffset(1)],
+  }) async {
+    final controller = SheetController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BubblesPagedSheetViewport(
+          controller: controller,
+          child: Sheet(
+            controller: controller,
+            snapGrid: BubblesMomentumSnapGrid(snaps: snaps),
+            physics: const BubblesSheetPhysics(),
+            decoration: SheetDecorationBuilder(
+              size: SheetSize.stretch,
+              builder: (_, child) => BubblesPagedSheetSurface(controller: controller, child: child),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(height: 74, child: Center(child: Text(title))),
+                  Flexible(child: body),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Finder surfaceOf({required bool paged}) => paged ? find.byType(BubblesPagedSheetSurface) : find.byType(Sheet);
+
   Widget wrappingBody(double narrow, double wide) => LayoutBuilder(
     builder: (_, c) => SizedBox(
       key: const Key('body'),
@@ -855,6 +900,46 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('content shrinking mid-drag on a wrapping paged sheet returns to the floating inset', (tester) async {
+    sizeView(tester);
+    final loaded = ValueNotifier<bool>(false);
+    addTearDown(loaded.dispose);
+    await pumpPaged(
+      tester,
+      'Drag',
+      ValueListenableBuilder<bool>(
+        valueListenable: loaded,
+        builder: (_, done, _) =>
+            done ? const SizedBox(key: Key('body'), width: double.infinity, height: 150) : wrappingBody(550, 470),
+      ),
+      snaps: const [mediumOffset, SheetOffset(1), largeOffset],
+    );
+    await tester.pumpAndSettle();
+    double bodyHeight() => tester.getSize(find.byKey(const Key('body'))).height;
+    expect(bodyHeight(), 470);
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text('Drag')));
+    // Down until the body rewraps, back up while it shrinks to 150, then down to
+    // below the height where a sheet starts to go flush.
+    for (var i = 0; i < 8; i++) {
+      await gesture.moveBy(const Offset(0, 8));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(bodyHeight(), 550);
+    for (var i = 0; i < 4; i++) {
+      await gesture.moveBy(const Offset(0, -10));
+      loaded.value = true;
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(surfaceClip(tester, surfaceOf(paged: true)).left, moreOrLessEquals(inset, epsilon: 0.5));
     await gesture.up();
     await tester.pumpAndSettle();
   });
@@ -992,12 +1077,9 @@ void main() {
     }
   }
 
-  testWidgets('a pinned wrapping sheet does not alternate while the keyboard slides', (tester) async {
+  testWidgets('a pinned wrapping paged sheet does not alternate while the keyboard slides', (tester) async {
     sizeView(tester);
-    await pumpOpener(
-      tester,
-      (context) => showBubblesSheet<void>(context, title: 'Keyboard', builder: (_) => wrappingBody(550, 470)),
-    );
+    await pumpPaged(tester, 'Keyboard', wrappingBody(550, 470));
     await tester.pumpAndSettle();
     for (final slide in [
       [for (var kb = 20.0; kb <= 300; kb += 20) kb],
@@ -1026,10 +1108,7 @@ void main() {
 
   testWidgets('a wrap point a hair under the full width still settles', (tester) async {
     sizeView(tester);
-    await pumpOpener(
-      tester,
-      (context) => showBubblesSheet<void>(context, title: 'Hair', builder: (_) => steps([(400, 665.98)], 645.98)),
-    );
+    await pumpPaged(tester, 'Hair', steps([(400, 665.98)], 645.98));
     await frames(tester, 90);
     final sizes = <Size>{};
     for (var i = 0; i < 10; i++) {
@@ -1064,54 +1143,73 @@ void main() {
   const fit = BubblesSheetDetent.fit;
   const large = BubblesSheetDetent.large;
 
-  for (final (label, size, detents, body, reaches) in [
-    ('shorter than medium', screen, [medium, fit, large], [(385.0, 550.0), (0.0, 350.0)], inset),
-    ('shorter than medium in landscape', const Size(800, 400), [fit, large], [(785.0, 240.0), (0.0, 140.0)], 7.0),
-    ('just above medium', screen, [medium, fit, large], [(385.0, 550.0), (0.0, 365.0)], inset),
+  const offsets = {medium: mediumOffset, fit: SheetOffset(1), large: largeOffset};
+
+  /// Opens a wrapping [body] at its own height, as a paged or a modal sheet.
+  Future<void> pumpWrapping(
+    WidgetTester tester,
+    String? title,
+    Widget body, {
+    required bool paged,
+    required List<BubblesSheetDetent> detents,
+  }) => paged
+      ? pumpPaged(tester, title ?? '', body, snaps: [for (final detent in detents) offsets[detent]!])
+      : pumpOpener(
+          tester,
+          (context) => showBubblesSheet<void>(
+            context,
+            title: title,
+            swipeDismissible: false,
+            detents: detents,
+            initialDetent: fit,
+            builder: (_) => body,
+          ),
+        );
+
+  for (final (paged, label, size, detents, body, reaches) in [
+    for (final paged in [false, true]) ...[
+      (paged, 'shorter than medium', screen, [medium, fit, large], [(385.0, 550.0), (0.0, 350.0)], inset),
+      (
+        paged,
+        'shorter than medium in landscape',
+        const Size(800, 400),
+        [fit, large],
+        [(785.0, 240.0), (0.0, 140.0)],
+        7.0,
+      ),
+      (paged, 'just above medium', screen, [medium, fit, large], [(385.0, 550.0), (0.0, 365.0)], inset),
+    ],
   ]) {
-    testWidgets('dragging down a pinned fit sheet $label moves the inset smoothly toward floating', (tester) async {
-      sizeView(tester, size: size);
-      await pumpOpener(
-        tester,
-        (context) => showBubblesSheet<void>(
-          context,
-          title: 'Down',
-          swipeDismissible: false,
-          detents: detents,
-          initialDetent: fit,
-          builder: (_) => steps([body.first], body.last.$2),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final lefts = await dragged(tester, find.byType(Sheet), tester.getCenter(find.text('Down')), 3, 120);
-      expect(largestJump(lefts), lessThan(2), reason: '$lefts');
-      // In landscape fit is the lowest detent and rises with the rewrapped body,
-      // so the rubber band leaves the sheet too little travel to float fully.
-      expect(lefts.reduce(math.max), greaterThan(reaches - 0.5));
-    });
+    testWidgets(
+      'dragging down a ${paged ? 'pinned paged' : 'fit'} sheet $label moves the inset smoothly toward floating',
+      (tester) async {
+        sizeView(tester, size: size);
+        await pumpWrapping(tester, 'Down', steps([body.first], body.last.$2), paged: paged, detents: detents);
+        await tester.pumpAndSettle();
+        final lefts = await dragged(tester, surfaceOf(paged: paged), tester.getCenter(find.text('Down')), 3, 120);
+        expect(largestJump(lefts), lessThan(2), reason: '$lefts');
+        // In landscape fit is the lowest detent and rises with the rewrapped body,
+        // so the rubber band leaves the sheet too little travel to float fully.
+        expect(lefts.reduce(math.max), greaterThan(reaches - 0.5));
+      },
+    );
   }
 
-  for (final (label, detents, below, widest, step) in [
-    ('down through three heights', [medium, fit, large], [(375.0, 590.0), (385.0, 550.0)], 470.0, 3.0),
-    ('down fast through three heights', [medium, fit, large], [(375.0, 600.0), (387.0, 550.0)], 470.0, 5.0),
-    ('up through three heights', [fit, large], [(385.0, 550.0), (394.0, 480.0)], 440.0, -10.0),
+  for (final (paged, label, detents, below, widest, step) in [
+    for (final paged in [false, true]) ...[
+      (paged, 'down through three heights', [medium, fit, large], [(375.0, 590.0), (385.0, 550.0)], 470.0, 3.0),
+      (paged, 'down fast through three heights', [medium, fit, large], [(375.0, 600.0), (387.0, 550.0)], 470.0, 5.0),
+      (paged, 'up through three heights', [fit, large], [(385.0, 550.0), (394.0, 480.0)], 440.0, -10.0),
+    ],
   ]) {
-    testWidgets('dragging $label moves the inset smoothly and one way', (tester) async {
+    testWidgets('dragging a ${paged ? 'paged' : 'fit'} sheet $label moves the inset smoothly and one way', (
+      tester,
+    ) async {
       sizeView(tester);
-      await pumpOpener(
-        tester,
-        (context) => showBubblesSheet<void>(
-          context,
-          title: 'Three',
-          swipeDismissible: false,
-          detents: detents,
-          initialDetent: fit,
-          builder: (_) => steps(below, widest),
-        ),
-      );
+      await pumpWrapping(tester, 'Three', steps(below, widest), paged: paged, detents: detents);
       await tester.pumpAndSettle();
       final count = step < 0 ? 30 : 60;
-      final lefts = await dragged(tester, find.byType(Sheet), tester.getCenter(find.text('Three')), step, count);
+      final lefts = await dragged(tester, surfaceOf(paged: paged), tester.getCenter(find.text('Three')), step, count);
       expect(largestJump(lefts), lessThan(step.abs() > 5 ? 4 : 2), reason: '$lefts');
       for (var i = 1; i < lefts.length; i++) {
         expect((lefts[i] - lefts[i - 1]) * step.sign, greaterThan(-0.2), reason: '$lefts');
@@ -1205,32 +1303,32 @@ void main() {
     ),
   );
 
-  for (final (label, body, drag, fling) in <(String, Widget Function(), double, bool)>[
-    ('shorter than medium, dragged a little', () => wrappingBody(550, 350), 120, false),
-    ('shorter than medium, dragged far', () => wrappingBody(550, 350), 200, false),
-    ('just above medium, dragged a little', () => wrappingBody(550, 365), 120, false),
-    ('just above medium, dragged far', () => wrappingBody(550, 365), 200, false),
-    ('of real text, flung', paragraph, 200, true),
+  for (final (paged, label, body, drag, fling) in <(bool, String, Widget Function(), double, bool)>[
+    for (final paged in [false, true]) ...[
+      // A paged sheet opens wider, and so with the shorter body.
+      (paged, 'shorter than medium, dragged a little', () => wrappingBody(550, 350), paged ? 60 : 120, false),
+      (paged, 'shorter than medium, dragged far', () => wrappingBody(550, 350), 200, false),
+      (paged, 'just above medium, dragged a little', () => wrappingBody(550, 365), paged ? 60 : 120, false),
+      (paged, 'just above medium, dragged far', () => wrappingBody(550, 365), 200, false),
+      (paged, 'of real text, flung', paragraph, 200, true),
+    ],
+    (true, 'unwrapping to below the flush begin', () => steps([(372, 450)], 390), 80, false),
   ]) {
-    testWidgets('a wrapping sheet $label down onto medium rests floating', (tester) async {
+    testWidgets('a wrapping ${paged ? 'paged' : 'modal'} sheet $label down onto medium rests floating', (tester) async {
       sizeView(tester);
-      await pumpOpener(
+      await pumpWrapping(
         tester,
-        (context) => showBubblesSheet<void>(
-          context,
-          title: fling ? null : 'Medium',
-          swipeDismissible: false,
-          detents: const [BubblesSheetDetent.medium, BubblesSheetDetent.fit, BubblesSheetDetent.large],
-          initialDetent: BubblesSheetDetent.fit,
-          builder: (_) => body(),
-        ),
+        fling ? null : 'Medium',
+        body(),
+        paged: paged,
+        detents: const [medium, fit, large],
       );
       await tester.pumpAndSettle();
-      var last = surfaceClip(tester, find.byType(Sheet)).left;
+      var last = surfaceClip(tester, surfaceOf(paged: paged)).left;
       var largest = 0.0;
       Future<void> step() async {
         await frames(tester, 1);
-        final left = surfaceClip(tester, find.byType(Sheet)).left;
+        final left = surfaceClip(tester, surfaceOf(paged: paged)).left;
         largest = math.max(largest, (left - last).abs());
         last = left;
       }
@@ -1250,13 +1348,14 @@ void main() {
         await step();
       }
       await tester.pumpAndSettle();
-      expect(surfaceClip(tester, find.byType(Sheet)).left, moreOrLessEquals(inset, epsilon: 0.5));
+      expect(surfaceClip(tester, surfaceOf(paged: paged)).left, moreOrLessEquals(inset, epsilon: 0.5));
       if (!fling) expect(largest, lessThan(2));
     });
   }
 
   // Random event sequences from fixed seeds. At rest the inset must be the one
-  // the sheet's height calls for, except where wrapping content rests on a pin,
+  // the sheet's height calls for, except where a paged sheet's wrapping content
+  // rests on a pin (a modal `fit` sheet's content has one width and never does),
   // and the sheet must have stopped moving.
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final wrapping in [false, true]) {
@@ -1363,12 +1462,16 @@ void main() {
               }
               await settle();
 
-              final rect = tester.getRect(surface);
+              final rect = surfaceClip(tester, surface).outerRect;
               await frames(tester, 4);
-              expect(tester.getRect(surface), rectMoreOrLessEquals(rect, epsilon: 0.1), reason: '$log');
+              expect(
+                surfaceClip(tester, surface).outerRect,
+                rectMoreOrLessEquals(rect, epsilon: 0.1),
+                reason: '$log',
+              );
               final metrics = tester.widget<BubblesFlushScope>(find.byType(BubblesFlushScope)).controller.metrics!;
               final surfaceHeight = metrics.offset - metrics.viewportPadding.bottom;
-              if (wrapping && (surfaceHeight - metrics.contentSize.height).abs() <= 0.5) continue;
+              if (wrapping && paged && (surfaceHeight - metrics.contentSize.height).abs() <= 0.5) continue;
               final viewport = metrics.viewportSize.height;
               final raw =
                   ((surfaceHeight - viewport * kBubblesFlushBegin) /

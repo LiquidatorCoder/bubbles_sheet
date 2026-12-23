@@ -82,7 +82,8 @@ class BubblesSurfaceGeometry {
   RRect resolve(Size size) {
     final bottom = Radius.circular(_bottomRadius());
     final top = Radius.circular(topRadius);
-    final side = spansViewport ? lerpDouble(inset, 0, flushAnim.value)! : 0.0;
+    // A window narrower than its two insets has no surface left, not an inverted one.
+    final side = spansViewport ? math.min(lerpDouble(inset, 0, flushAnim.value)!, size.width / 2) : 0.0;
     return RRect.fromLTRBAndCorners(
       side,
       0,
@@ -165,7 +166,7 @@ class BubblesSheetSurfaceBox extends StatelessWidget {
       child: ClipRRect(
         clipper: _SurfaceClipper(geometry: geometry, reclip: repaint),
         // The whole visible surface takes touches, also where nothing is laid
-        // out on it, and nothing outside it does.
+        // out on it. Touches outside it are up to the painter.
         child: Listener(behavior: HitTestBehavior.opaque, child: child),
       ),
     );
@@ -189,10 +190,10 @@ class _SurfacePainter extends CustomPainter {
     canvas.drawRRect(rrect, Paint()..color = color);
   }
 
-  /// A painter takes touches over its whole box by default, which can be wider
-  /// than the surface it paints.
+  /// A painter takes touches over its whole box by default. A box that spans the
+  /// viewport is wider than the surface, and its side margins are the barrier's.
   @override
-  bool hitTest(Offset position) => false;
+  bool? hitTest(Offset position) => geometry.spansViewport ? false : null;
 
   @override
   bool shouldRepaint(_SurfacePainter old) =>

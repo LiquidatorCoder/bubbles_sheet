@@ -153,6 +153,64 @@ void main() {
     expect(find.byKey(body), findsOneWidget);
   });
 
+  /// Whether a tap at each spot just outside the painted surface reaches the
+  /// barrier: past a top corner's curve, past a bottom one's, and in the margin
+  /// under the sheet.
+  Future<List<bool>> dismissedFrom(WidgetTester tester, Future<void> Function() open) async {
+    final dismissed = <bool>[];
+    for (final spot in [
+      (RRect surface) => Offset(surface.left + 2, surface.top + 2),
+      (RRect surface) => Offset(surface.right - 2, surface.bottom - 2),
+      (RRect surface) => Offset(surface.center.dx, surface.bottom + 8),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await open();
+      await tester.tapAt(spot(painted(tester)));
+      await tester.pumpAndSettle();
+      dismissed.add(find.byKey(body).evaluate().isEmpty);
+    }
+    return dismissed;
+  }
+
+  testWidgets('taps just outside a fit sheet surface reach the barrier', (tester) async {
+    expect(
+      await dismissedFrom(
+        tester,
+        () => open(
+          tester,
+          (_) => const SizedBox(key: body, width: double.infinity, height: 560),
+          detents: const [BubblesSheetDetent.medium, BubblesSheetDetent.fit],
+        ),
+      ),
+      [true, true, true],
+    );
+  });
+
+  testWidgets('a sheet without a fit detent keeps the taps on its whole box', (tester) async {
+    expect(
+      await dismissedFrom(
+        tester,
+        () => open(
+          tester,
+          (_) => const SizedBox(key: body, width: double.infinity, height: 560),
+          detents: const [BubblesSheetDetent.medium, BubblesSheetDetent.large],
+        ),
+      ),
+      [false, false, false],
+    );
+  });
+
+  testWidgets('a window narrower than its two insets leaves no surface', (tester) async {
+    await open(tester, (_) => const SizedBox(key: body, width: double.infinity, height: 200));
+    tester.view.physicalSize = const Size(20, 800);
+    await tester.pumpAndSettle();
+    expect(painted(tester).width, 0);
+    tester.view.physicalSize = screen;
+    await tester.pumpAndSettle();
+    expect(painted(tester).left, inset);
+    expect(painted(tester).right, screen.width - inset);
+  });
+
   testWidgets('a sheet without a fit detent still gives its content the full width at large', (tester) async {
     await open(
       tester,
