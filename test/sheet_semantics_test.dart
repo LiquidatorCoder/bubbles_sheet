@@ -55,6 +55,29 @@ void main() {
     handle.dispose();
   });
 
+  // Android's touch exploration reads the barrier only outside the sheet's node.
+  for (final title in ['Sort by', null]) {
+    testWidgets('the sheet node is as wide as the surface, not its side margins (title: $title)', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+      final handle = tester.ensureSemantics();
+      await open(tester, material((c) => showBubblesSheet<void>(c, title: title, builder: body)));
+
+      final node = tester.getSemantics(find.bySemanticsLabel(title ?? 'Dialog'));
+      expect(node.flagsCollection.namesRoute, isTrue);
+      var rect = node.rect;
+      for (SemanticsNode? n = node; n != null; n = n.parent) {
+        if (n.transform != null) rect = MatrixUtils.transformRect(n.transform!, rect);
+      }
+      final inset = const BubblesSheetMetrics().inset;
+      expect((rect.left, rect.right), (inset, 400 - inset));
+      expect(rect.bottom, 800 - inset);
+      handle.dispose();
+    });
+  }
+
   testWidgets('an app without Material localizations falls back to English', (tester) async {
     final handle = tester.ensureSemantics();
     await open(tester, CupertinoApp(home: opener((c) => showBubblesSheet<void>(c, builder: body))));

@@ -2,6 +2,7 @@ import 'package:bubbles_sheet/bubbles_sheet.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Regression test for a sheet with a text field being hidden behind the
@@ -214,8 +215,18 @@ void main() {
     await tester.pumpAndSettle();
 
     final inset = const BubblesSheetThemeData().metrics.inset;
-    final surface = find.byType(Sheet);
-    expect(tester.getTopLeft(surface).dx, inset);
-    expect(tester.getSize(surface).width, screen.width - 2 * inset);
+    final surface = tester.renderObject<RenderClipRRect>(
+      find
+          .descendant(
+            of: find.byType(Sheet),
+            matching: find.byWidgetPredicate(
+              (w) => w is ClipRRect && w.clipper.runtimeType.toString() == '_SurfaceClipper',
+            ),
+          )
+          .first,
+    );
+    final painted = surface.clipper!.getClip(surface.size).shift(surface.localToGlobal(Offset.zero));
+    expect(painted.left, inset);
+    expect(painted.width, screen.width - 2 * inset);
   });
 }

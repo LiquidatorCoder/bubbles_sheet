@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:bubbles_sheet/bubbles_sheet.dart';
+import 'package:bubbles_sheet/src/sheet_physics.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Regression for a tall fit sheet that never settled. Between the flush
@@ -9,6 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// is a wider one. A line of text that wraps at the narrow width and not at the
 /// wide one then made the sheet taller, wider, shorter and narrower again, one
 /// step per frame, for as long as it was open.
+///
+/// The content of a modal `fit` sheet has since been given one width, so only
+/// the paged chrome can still loop. The modal cases stay as a check on that.
 void main() {
   const screen = Size(400, 800);
 
@@ -50,6 +57,48 @@ void main() {
     }
   }
 
+  /// Shows the same body in the paged chrome, around a sheet that can be dragged
+  /// off its content's height as the modal one can.
+  Future<void> showPaged(WidgetTester tester, {required double wrapBelow, required double height}) async {
+    tester.view
+      ..devicePixelRatio = 1.0
+      ..physicalSize = screen;
+    addTearDown(tester.view.reset);
+    final controller = SheetController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BubblesPagedSheetViewport(
+          controller: controller,
+          child: Sheet(
+            controller: controller,
+            physics: const BubblesSheetPhysics(),
+            decoration: SheetDecorationBuilder(
+              size: SheetSize.stretch,
+              builder: (_, child) => BubblesPagedSheetSurface(controller: controller, child: child),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 74, child: Center(child: Text('Tall'))),
+                LayoutBuilder(
+                  builder: (_, constraints) => SizedBox(
+                    key: const Key('body'),
+                    width: double.infinity,
+                    height: constraints.maxWidth < wrapBelow ? height + 20 : height,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
+
   Future<Set<Size>> sizesOver(WidgetTester tester, int frames) async {
     final sizes = <Size>{};
     for (var i = 0; i < frames; i++) {
@@ -75,15 +124,22 @@ void main() {
     expect(restless, isEmpty);
   });
 
-  for (final (label, drag) in <(String, double)>[('up', -60), ('down', 60)]) {
-    testWidgets('a tall fit sheet settles after a drag $label', (tester) async {
+  for (final (paged, label, drag) in <(bool, String, double)>[
+    (false, 'up', -60),
+    (false, 'down', 60),
+    (true, 'up', -60),
+    (true, 'down', 60),
+  ]) {
+    testWidgets('a tall ${paged ? 'paged' : 'fit'} sheet settles after a drag $label', (tester) async {
       final height = ValueNotifier<double>(0);
       addTearDown(height.dispose);
       final restless = <String>[];
       for (var body = 400.0; body <= 640; body += 40) {
         for (var wrapBelow = 369.0; wrapBelow < 400; wrapBelow += 3) {
           height.value = body;
-          await open(tester, wrapBelow: wrapBelow, height: height);
+          paged
+              ? await showPaged(tester, wrapBelow: wrapBelow, height: body)
+              : await open(tester, wrapBelow: wrapBelow, height: height);
           final gesture = await tester.startGesture(tester.getCenter(find.text('Tall')));
           for (var i = 0; i < 6; i++) {
             await gesture.moveBy(Offset(0, drag / 6));
@@ -104,22 +160,6 @@ void main() {
       expect(restless, isEmpty);
     });
   }
-
-  testWidgets('the inset still follows content that grows or shrinks while open', (tester) async {
-    final height = ValueNotifier<double>(200);
-    addTearDown(height.dispose);
-    await open(tester, wrapBelow: 0, height: height);
-    double width() => tester.getSize(find.byKey(const Key('body'))).width;
-    expect(width(), screen.width - 32);
-
-    height.value = 560;
-    await tester.pumpAndSettle();
-    expect(width(), greaterThan(385));
-
-    height.value = 200;
-    await tester.pumpAndSettle();
-    expect(width(), screen.width - 32);
-  });
 
   testWidgets('a tall paged sheet holds still wherever its text wraps', (tester) async {
     tester.view
@@ -321,13 +361,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byKey(const Key('body'))).width, moreOrLessEquals(screen.width - 32, epsilon: 0.01));
+      final surface = tester.renderObject<RenderClipRRect>(
+        find.byWidgetPredicate((w) => w is ClipRRect && w.clipper.runtimeType.toString() == '_SurfaceClipper').first,
+      );
+      final painted = surface.clipper!.getClip(surface.size);
+      expect(painted.width, moreOrLessEquals(screen.width - 32, epsilon: 0.01));
     });
   }
 
-  for (final navigationBar in <double>[48, 0]) {
+  for (final (paged, navigationBar) in <(bool, double)>[(false, 48), (false, 0), (true, 48), (true, 0)]) {
     testWidgets(
-      'on Android a wrapping fit sheet holds still in landscape with a ${navigationBar.toInt()}px navigation bar',
+      'on Android a wrapping ${paged ? 'paged' : 'fit'} sheet holds still in landscape with a ${navigationBar.toInt()}px navigation bar',
       (tester) async {
         tester.view
           ..devicePixelRatio = 1.0
@@ -345,17 +389,20 @@ void main() {
                   home: Scaffold(
                     body: Builder(
                       builder: (context) => ElevatedButton(
-                        onPressed: () => showBubblesSheet<void>(
-                          context,
-                          title: 'Tall',
-                          builder: (_) => LayoutBuilder(
+                        onPressed: () {
+                          Widget content(BuildContext _) => LayoutBuilder(
                             builder: (_, c) => SizedBox(
                               key: const Key('body'),
                               width: double.infinity,
                               height: c.maxWidth < wrapBelow ? body + increment : body,
                             ),
-                          ),
-                        ),
+                          );
+                          unawaited(
+                            paged
+                                ? showBubblesPagedSheet<void>(context, builder: content)
+                                : showBubblesSheet<void>(context, title: 'Tall', builder: content),
+                          );
+                        },
                         child: const Text('open'),
                       ),
                     ),

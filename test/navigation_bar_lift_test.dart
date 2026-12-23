@@ -2,6 +2,7 @@ import 'package:bubbles_sheet/bubbles_sheet.dart';
 // flutter/material.dart is deprecated since Flutter 3.47; material_ui would raise the >=3.44 floor.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Pins the sheet clear of Android's navigation bar. A 3-button bar is 48dp,
@@ -26,6 +27,14 @@ void main() {
   }
 
   double lift(WidgetTester tester) => tester.widget<SheetViewport>(find.byType(SheetViewport)).padding.bottom;
+
+  /// The painted surface, which the box of a sheet with a `fit` detent is wider than.
+  Rect painted(WidgetTester tester) {
+    final render = tester.renderObject<RenderClipRRect>(
+      find.byWidgetPredicate((w) => w is ClipRRect && w.clipper.runtimeType.toString() == '_SurfaceClipper').first,
+    );
+    return render.clipper!.getClip(render.size).outerRect.shift(render.localToGlobal(Offset.zero));
+  }
 
   Widget marker(Key key) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -224,12 +233,13 @@ void main() {
       final gesture = await tester.startGesture(tester.getCenter(find.text('Pay')));
       await gesture.moveBy(const Offset(0, -20));
       await tester.pump();
-      var prev = tester.getRect(find.byType(Sheet));
+      var prev = painted(tester);
+      expect(prev.left, inset);
       var prevLift = lift(tester);
       for (var i = 0; i < 40; i++) {
         await gesture.moveBy(const Offset(0, -15));
         await tester.pump();
-        final rect = tester.getRect(find.byType(Sheet));
+        final rect = painted(tester);
         final l = lift(tester);
         expect(rect.top, lessThanOrEqualTo(prev.top + 0.01), reason: 'step $i top');
         expect(rect.left, lessThanOrEqualTo(prev.left + 0.01), reason: 'step $i left');
@@ -242,7 +252,7 @@ void main() {
       }
       await gesture.up();
       await tester.pumpAndSettle();
-      final sheet = tester.getRect(find.byType(Sheet));
+      final sheet = painted(tester);
       expect(sheet.left, moreOrLessEquals(0, epsilon: 0.5));
       expect(sheet.bottom, moreOrLessEquals(phone.height, epsilon: 0.5));
       expect(tester.getRect(find.text('Confirm')).bottom, lessThanOrEqualTo(phone.height - 48));
@@ -264,10 +274,10 @@ void main() {
           builder: (_) => SizedBox(key: key, height: 600),
         ),
       );
-      final settled = tester.getRect(find.byType(Sheet));
+      final settled = painted(tester);
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 16));
-        expect(tester.getRect(find.byType(Sheet)), settled);
+        expect(painted(tester), settled);
       }
       expect(tester.getRect(find.byKey(key)).bottom, lessThanOrEqualTo(phone.height - 48));
     },

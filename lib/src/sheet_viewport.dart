@@ -13,6 +13,13 @@ import 'package:smooth_sheets/smooth_sheets.dart';
 /// the software keyboard and, on Android, the navigation bar (that part of the
 /// lift gives way as the sheet goes flush).
 ///
+/// A sheet with a `fit` detent takes its height from its content, so its content
+/// keeps one width: with [cutsInset] the viewport reaches past the floating
+/// surface, the surface cuts the side inset from what it paints, and the content
+/// is laid out at the floating width throughout. If the width followed the inset,
+/// every frame of a height animation in the content would lay it out at a new
+/// width, and `AnimatedSize` restarts whenever its child's size changes.
+///
 /// The [BubblesFlush] is created ONCE in `initState` — never inside the build
 /// closure. The viewport rebuilds whenever the keyboard inset changes, and the
 /// flush has to remember past layouts across rebuilds.
@@ -20,9 +27,12 @@ import 'package:smooth_sheets/smooth_sheets.dart';
 /// Internal: not exported from the package barrel.
 @internal
 class BubblesViewport extends StatefulWidget {
-  const BubblesViewport({required this.controller, required this.child, super.key});
+  const BubblesViewport({required this.controller, required this.child, this.cutsInset = false, super.key});
 
   final SheetController controller;
+
+  /// See [BubblesSurfaceGeometry.cutsInset].
+  final bool cutsInset;
   final Widget child;
 
   @override
@@ -106,7 +116,8 @@ class _BubblesViewportState extends State<BubblesViewport> {
                 final flush = capped ? 0.0 : value;
                 _flush.didApply(flush);
                 final inset = lerpDouble(metrics.inset, 0, flush)!;
-                final side = capped ? (constraints.maxWidth - maxWidth) / 2 : inset;
+                final surfaceSide = capped ? (constraints.maxWidth - maxWidth) / 2 : inset;
+                final side = widget.cutsInset ? surfaceSide - inset : surfaceSide;
                 return Padding(
                   padding: EdgeInsets.fromLTRB(side, 0, side, inset),
                   child: SheetViewport(
@@ -143,6 +154,7 @@ class BubblesSurface extends StatefulWidget {
     required this.child,
     this.squareWhenParkedAtMax = false,
     this.squareWhenFlush = false,
+    this.cutsInset = false,
     super.key,
   });
 
@@ -154,6 +166,9 @@ class BubblesSurface extends StatefulWidget {
 
   /// See [BubblesSurfaceGeometry.squareWhenFlush].
   final bool squareWhenFlush;
+
+  /// See [BubblesSurfaceGeometry.cutsInset].
+  final bool cutsInset;
   final Widget child;
 
   @override
@@ -228,6 +243,7 @@ class _BubblesSurfaceState extends State<BubblesSurface> {
         inset: theme.metrics.inset,
         squareWhenParkedAtMax: widget.squareWhenParkedAtMax,
         squareWhenFlush: widget.squareWhenFlush,
+        cutsInset: widget.cutsInset,
       ),
       repaint: _repaint!,
       color: palette.surface,

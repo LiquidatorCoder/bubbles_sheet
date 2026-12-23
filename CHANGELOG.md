@@ -1,3 +1,23 @@
+## 0.10.0
+
+- Content that animates its own height inside a `fit` sheet finishes on time.
+  Once a sheet is taller than about 60% of the screen, its floating inset
+  follows its height, and the inset used to set the content's width too. Every
+  frame of an `AnimatedSize` in the body was therefore laid out at a new width,
+  which restarts it: a 220 ms resize could take more than a second and a half,
+  and anything else that animates towards a measured size, such as the thumb of
+  a segmented control, lagged the same way. A sheet with a `fit` detent now
+  lays its content out at the floating width at every height. Only the painted
+  surface widens as the sheet nears the screen edges.
+- As a result, the content of a tall `fit` sheet is narrower than before, by up
+  to `BubblesSheetMetrics.inset` on each side, and text in it no longer rewraps
+  while the sheet changes height. Content that ran to the sheet's own edges
+  keeps that small margin when the sheet is flush. A sheet that
+  `BubblesSheetMetrics.maxWidth` keeps floating has no such inset to follow, and
+  its content is as wide as before. A tap just outside the rounded corners of a
+  `fit` sheet now reaches the barrier, like one in the margin beside it. Sheets
+  without a `fit` detent and paged sheets are unchanged.
+
 ## 0.9.0
 
 Nothing here changes a call you already make: every addition is optional.
